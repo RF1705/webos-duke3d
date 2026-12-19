@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+root=$PWD
+work="$root/work"
+dist="$root/dist"
+sdk="$work/arm-webos-linux-gnueabi_sdk-buildroot"
+export WEBOS_SDL="$work/sdl"
+upstream="$work/jfduke3d"
+stage="$work/package"
+source_rev=1f319c7c1c4914c0595b00943fa2e3fa68c0c67b
+sdk_tag=webos-a38c582
+sdl_tag=release-2.30.12-webos.5
+sdl_archive=SDL2-2.30.12-webos.tar.gz
+mkdir -p "$work" "$dist"
+case "${RENDERER:-gles2}" in
+    gles2) gl=12; polymost=1 ;;
+    software) gl=0; polymost=0 ;;
+    *) echo "Unsupported RENDERER" >&2; exit 2 ;;
+esac
+if [[ ! -x "$sdk/bin/arm-webos-linux-gnueabi-gcc" ]]; then
+    curl -fsSL --retry 3 "https://github.com/openlgtv/buildroot-nc4/releases/download/$sdk_tag/arm-webos-linux-gnueabi_sdk-buildroot-x86_64.tar.gz" -o "$work/sdk.tar.gz"
+    tar -xzf "$work/sdk.tar.gz" -C "$work"
+    "$sdk/relocate-sdk.sh"
+fi
+if [[ ! -e "$WEBOS_SDL/lib/libSDL2-2.0.so.0" ]]; then
+    mkdir -p "$work/sdl-extracted" "$WEBOS_SDL"
+    curl -fsSL --retry 3 "https://github.com/webosbrew/SDL-webOS/releases/download/$sdl_tag/$sdl_archive" -o "$work/sdl.tar.gz"
+    tar -xzf "$work/sdl.tar.gz" -C "$work/sdl-extracted"
+    header=$(find "$work/sdl-extracted" -type d -path '*/include/SDL2' -print -quit)
+    test -n "$header"
+    cp -a "${header%/include/SDL2}/." "$WEBOS_SDL/"
+fi
+test -e "$WEBOS_SDL/lib/libSDL2-2.0.so.0"
+if [[ ! -d "$upstream/.git" ]]; then
+    git clone --no-checkout https://github.com/jonof/jfduke3d.git "$upstream"
+fi
+git -C "$upstream" checkout --detach "$source_rev"
+git -C "$upstream" submodule update --init --recursive
+
+cross="$sdk/bin/arm-webos-linux-gnueabi-"
+sysroot=$("${cross}gcc" -print-sysroot)
+# Avoid a stale engine build when switching renderers.
+make_flags=(CC="${cross}gcc" CXX="${cross}g++" AR="${cross}ar" RANLIB="${cross}ranlib"
+  HOSTCC=gcc HOSTCXX=g++ SDL2CONFIG="bash $root/scripts/sdl2-config" PKGCONFIG=false
+  WITHOUT_GTK=1 USE_ASM=0 USE_POLYMOST="$polymost" USE_OPENGL="$gl"
+  CFLAGS="-O2" CXXFLAGS="-O2" HOSTCXXFLAGS="-O2"
+  LDFLAGS="-static-libgcc -static-libstdc++ -Wl,-rpath-link,$WEBOS_SDL/lib -Wl,-rpath-link,$sysroot/usr/lib")
+make -C "$upstream" "${make_flags[@]}" veryclean
+make -C "$upstream" "${make_flags[@]}" -j"$(nproc)" duke3d
+
+rm -rf "$stage"
+mkdir -p "$stage/lib" "$stage/licenses"
+cp "$root/package/appinfo.json" "$stage/"
+python3 "$root/scripts/icon.py" "$stage/icon.png"
+install -m 755 "$upstream/duke3d" "$stage/duke3d"
+"${cross}gcc" -std=c99 -O2 -Wall -Wextra -Werror "$root/src/launcher.c" -o "$stage/launcher"
+cp -L "$WEBOS_SDL/lib/libSDL2-2.0.so.0" "$stage/lib/"
+# Bundle only SDL companion libraries shipped in its release; system libs stay on the TV.
+for lib in "$WEBOS_SDL"/lib/libhelpers.so*; do
+    [[ -e "$lib" ]] || continue
+    cp -L "$lib" "$stage/lib/"
+done
+for component in . jfbuild jfmact jfaudiolib; do
+    [[ "$component" == . ]] && name=jfduke3d || name=$component
+    mkdir -p "$stage/licenses/$name"
+    find "$upstream/$component" -maxdepth 1 -type f \( -iname '*license*' -o -iname '*copying*' -o -iname '*gpl*' \) -exec cp {} "$stage/licenses/$name/" \;
+done
+cp "$root/LICENSE" "$stage/licenses/launcher-MIT.txt"
+find "$WEBOS_SDL" -maxdepth 2 -type f \( -iname '*license*' -o -iname '*copying*' \) -exec cp {} "$stage/licenses/" \;
+printf 'JFDuke3D source: https://github.com/jonof/jfduke3d/tree/%s\nSDL: https://github.com/webosbrew/SDL-webOS/tree/%s\nSDK: %s\n' "$source_rev" "$sdl_tag" "$sdk_tag" > "$stage/licenses/SOURCES.txt"
+"${cross}readelf" -h "$stage/duke3d" | tee "$dist/elf.txt"
+grep -Eq 'Machine:.*ARM' "$dist/elf.txt"
+for path in "$stage/launcher" "$stage/duke3d" "$stage/lib/"*; do
+    echo "=== $(basename "$path") ==="
+    "${cross}readelf" -d "$path"
+done >> "$dist/elf.txt"
+"${cross}strip" "$stage/duke3d" "$stage/launcher"
+ares-package --no-minify --outdir "$dist" "$stage"
+# Provide corresponding upstream source (including pinned submodules) with the CI artifact.
+git -C "$upstream" submodule status --recursive > "$dist/upstream-submodules.txt"
+src_bundle="$work/source-bundle"
+rm -rf "$src_bundle"
+mkdir -p "$src_bundle"
+git -C "$upstream" archive HEAD | tar -xf - -C "$src_bundle"
+for component in jfbuild jfmact jfaudiolib; do
+    mkdir -p "$src_bundle/$component"
+    git -C "$upstream/$component" archive HEAD | tar -xf - -C "$src_bundle/$component"
+done
+tar -czf "$dist/jfduke3d-source.tar.gz" -C "$src_bundle" .
+(cd "$dist" && sha256sum ./*.ipk > SHA256SUMS)
