@@ -1,0 +1,11 @@
+{
+  "id": "com.rf1705.jfduke3d",
+  "version": "0.1.0",
+  "vendor": "RF1705",
+  "type": "native",
+  "main": "launcher",
+  "title": "JFDuke3D",
+  "icon": "icon.png",
+  "requiredMemory": 128,
+  "requiredACG": []
+}
