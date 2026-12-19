@@ -17,6 +17,12 @@ bash scripts/build.sh
 
 The build pins the upstream source revision, uses its recorded submodules, downloads the webOS SDK and SDL2, disables x86 assembly and GTK, and targets GLES2. Set `RENDERER=software` to build without OpenGL.
 
+## Where to get the game data
+
+This app does **not** include any game data. If you do not already own a compatible copy, you can obtain [Duke Nukem 3D: 20th Anniversary World Tour on Steam](https://store.steampowered.com/app/434050/). JFDuke3D supports the four classic episodes from that edition; its additional fifth episode is not supported.
+
+Previously purchased copies of Duke Nukem 3D: Atomic Edition (including GOG) and Megaton Edition are also supported by upstream. See the [JFDuke3D game data compatibility list](https://jonof.id.au/jfduke3d/) for further editions, including the free shareware release. Compatibility on webOS still needs device testing.
+
 ## First device test
 
 1. Download the build artifact and install the IPK with webOS Device Manager or `ares-install --device <device> <file.ipk>`.
