@@ -50,11 +50,15 @@ grep -Fxq "int32 ScreenBPP = $bpp;" "$upstream/src/config.c"
 
 cross="$sdk/bin/arm-webos-linux-gnueabi-"
 sysroot=$("${cross}gcc" -print-sysroot)
+# The webOS SDK uses older glibc headers that do not honor _DEFAULT_SOURCE.
+# Verify the required declarations with the actual target compiler.
+printf '%s\n' '#include <stdio.h>' '#include <sys/stat.h>' '#include <dirent.h>' 'int probe(FILE *f, DIR *d) { struct stat st; return fileno(f) + fstatat(dirfd(d), ".", &st, 0) + S_IFDIR + S_IFREG + S_IFLNK; }' | \
+  "${cross}gcc" -D_GNU_SOURCE -std=c99 -Werror -x c -c -o "$work/posix-probe.o" -
 # Avoid a stale engine build when switching renderers.
 make_flags=(CC="${cross}gcc" CXX="${cross}g++" AR="${cross}ar" RANLIB="${cross}ranlib"
   HOSTCC=gcc HOSTCXX=g++ SDL2CONFIG="bash $root/scripts/sdl2-config" PKGCONFIG=false
   WITHOUT_GTK=1 USE_ASM=0 USE_POLYMOST="$polymost" USE_OPENGL="$gl"
-  CPPFLAGS="-D_DEFAULT_SOURCE" CFLAGS="-O2" CXXFLAGS="-O2" HOSTCXXFLAGS="-O2"
+  CPPFLAGS="-D_GNU_SOURCE" CFLAGS="-O2" CXXFLAGS="-O2" HOSTCXXFLAGS="-O2"
   LDFLAGS="-static-libgcc -static-libstdc++ -Wl,-rpath-link,$WEBOS_SDL/lib -Wl,-rpath-link,$sysroot/usr/lib")
 make -C "$upstream" "${make_flags[@]}" veryclean
 make -C "$upstream" "${make_flags[@]}" -j"$(nproc)" duke3d
