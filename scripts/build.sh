@@ -14,8 +14,8 @@ sdl_tag=release-2.30.12-webos.5
 sdl_archive=SDL2-2.30.12-webos.tar.gz
 mkdir -p "$work" "$dist"
 case "${RENDERER:-gles2}" in
-    gles2) gl=12; polymost=1 ;;
-    software) gl=0; polymost=0 ;;
+    gles2) gl=12; polymost=1; width=1920; height=1080; bpp=32 ;;
+    software) gl=0; polymost=0; width=1280; height=720; bpp=8 ;;
     *) echo "Unsupported RENDERER" >&2; exit 2 ;;
 esac
 if [[ ! -x "$sdk/bin/arm-webos-linux-gnueabi-gcc" ]]; then
@@ -38,13 +38,23 @@ fi
 git -C "$upstream" checkout --detach "$source_rev"
 git -C "$upstream" submodule update --init --recursive
 
+# Change only the upstream first-run display defaults, not saved settings.
+# Generate from the pinned revision each time so switching renderer is safe.
+git -C "$upstream" show HEAD:src/config.c | sed \
+  -e "s/^int32 ScreenWidth = 640;$/int32 ScreenWidth = $width;/" \
+  -e "s/^int32 ScreenHeight = 480;$/int32 ScreenHeight = $height;/" \
+  -e "s/^int32 ScreenBPP = 8;$/int32 ScreenBPP = $bpp;/" > "$upstream/src/config.c"
+grep -Fxq "int32 ScreenWidth = $width;" "$upstream/src/config.c"
+grep -Fxq "int32 ScreenHeight = $height;" "$upstream/src/config.c"
+grep -Fxq "int32 ScreenBPP = $bpp;" "$upstream/src/config.c"
+
 cross="$sdk/bin/arm-webos-linux-gnueabi-"
 sysroot=$("${cross}gcc" -print-sysroot)
 # Avoid a stale engine build when switching renderers.
 make_flags=(CC="${cross}gcc" CXX="${cross}g++" AR="${cross}ar" RANLIB="${cross}ranlib"
   HOSTCC=gcc HOSTCXX=g++ SDL2CONFIG="bash $root/scripts/sdl2-config" PKGCONFIG=false
   WITHOUT_GTK=1 USE_ASM=0 USE_POLYMOST="$polymost" USE_OPENGL="$gl"
-  CFLAGS="-O2" CXXFLAGS="-O2" HOSTCXXFLAGS="-O2"
+  CPPFLAGS="-D_DEFAULT_SOURCE" CFLAGS="-O2" CXXFLAGS="-O2" HOSTCXXFLAGS="-O2"
   LDFLAGS="-static-libgcc -static-libstdc++ -Wl,-rpath-link,$WEBOS_SDL/lib -Wl,-rpath-link,$sysroot/usr/lib")
 make -C "$upstream" "${make_flags[@]}" veryclean
 make -C "$upstream" "${make_flags[@]}" -j"$(nproc)" duke3d
@@ -83,6 +93,8 @@ src_bundle="$work/source-bundle"
 rm -rf "$src_bundle"
 mkdir -p "$src_bundle"
 git -C "$upstream" archive HEAD | tar -xf - -C "$src_bundle"
+# Include the actual platform-specific display defaults used in the binary.
+cp "$upstream/src/config.c" "$src_bundle/src/config.c"
 for component in jfbuild jfmact jfaudiolib; do
     mkdir -p "$src_bundle/$component"
     git -C "$upstream/$component" archive HEAD | tar -xf - -C "$src_bundle/$component"
