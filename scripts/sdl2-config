@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+: "${WEBOS_SDL:?}"
+case "${1:-}" in
+  --version) echo 2.30.12 ;;
+  --cflags) echo "-I$WEBOS_SDL/include/SDL2" ;;
+  --libs) echo "-L$WEBOS_SDL/lib -lSDL2 -lm -ldl -lpthread" ;;
+  *) exit 2 ;;
+esac
