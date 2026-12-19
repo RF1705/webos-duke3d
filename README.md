@@ -1,0 +1,31 @@
+# JFDuke3D for LG webOS
+
+Experimental native webOS packaging for the existing [JFDuke3D](https://github.com/jonof/jfduke3d) source port. This repository contains platform integration and build tooling only; no commercial game data is included.
+
+## Status
+
+Initial ARM cross-build / device bring-up. No TV compatibility, performance or controller support is claimed until tested.
+
+## Build
+
+Run the **Build webOS IPK** GitHub Actions workflow or use a Linux x86_64 host with Git, GCC/G++, Make, ImageMagick, Python 3, Node.js and the webOS CLI installed:
+
+```sh
+npm install -g @webos-tools/cli
+bash scripts/build.sh
+```
+
+The build pins the upstream source revision, uses its recorded submodules, downloads the webOS SDK and SDL2, disables x86 assembly and GTK, and targets GLES2. Set `RENDERER=software` to build without OpenGL.
+
+## First device test
+
+1. Download the build artifact and install the IPK with webOS Device Manager or `ares-install --device <device> <file.ipk>`.
+2. On the TV, create `/media/developer/duke3d` and copy your own original `DUKE3D.GRP` (or `duke3d.grp`) into it.
+3. Launch the app. The first run uses upstream defaults. For diagnostics, inspect `/media/developer/duke3d/launcher.log` and `duke3d.log`.
+4. To keep the game data on a mounted NAS, put its **absolute directory path** on the first line of `/media/developer/duke3d/data-directory.txt`. The local directory remains the working directory for settings and saves.
+
+The first milestone is native startup, picture, audio effects and input. MIDI music, input mapping, suspend/resume and old firmware support still need device tests and potentially further work. Rooted TV installation is the first test target; developer-mode support is unverified.
+
+## License
+
+This project's build/launcher code is MIT-licensed. Upstream components retain their own licenses (including the Duke3D GPL and the Build engine license); these are included with the package where applicable. The workflow also produces a corresponding upstream source archive. Original game data, trademarks and artwork are not included. This is an unofficial community project.
