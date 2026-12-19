@@ -64,7 +64,7 @@ done
 for component in . jfbuild jfmact jfaudiolib; do
     [[ "$component" == . ]] && name=jfduke3d || name=$component
     mkdir -p "$stage/licenses/$name"
-    find "$upstream/$component" -maxdepth 1 -type f \( -iname '*license*' -o -iname '*copying*' -o -iname '*gpl*' \) -exec cp {} "$stage/licenses/$name/" \;
+    find "$upstream/$component" -maxdepth 1 -type f \( -iname '*license*' -o -iname '*copying*' -o -iname '*gpl*' -o -iname '*lic.txt' \) -exec cp {} "$stage/licenses/$name/" \;
 done
 cp "$root/LICENSE" "$stage/licenses/launcher-MIT.txt"
 find "$WEBOS_SDL" -maxdepth 2 -type f \( -iname '*license*' -o -iname '*copying*' \) -exec cp {} "$stage/licenses/" \;
