@@ -129,6 +129,10 @@ replace_once("    SCRIPT_PutNumber( scripthandle, \"Controls\",\"UseJoystick\",U
 p.write_text(text)
 PY
 
+# Localise only generic UI labels, leaving the original GRP and episode text alone.
+git -C "$upstream" show HEAD:src/menues.c > "$upstream/src/menues.c"
+python3 "$root/scripts/translate-menus.py" "$upstream/src/menues.c" "$root/src/webos-locale.c"
+
 cross="$sdk/bin/arm-webos-linux-gnueabi-"
 sysroot=$("${cross}gcc" -print-sysroot)
 # The webOS SDK uses older glibc headers that do not honor _DEFAULT_SOURCE.
@@ -138,12 +142,13 @@ printf '%s\n' '#include <stdio.h>' '#include <sys/stat.h>' '#include <dirent.h>'
 # Link the native startup helper into the executable named by appinfo.json.
 "${cross}gcc" -std=c99 -O2 -Wall -Wextra -Werror -c "$root/src/launcher.c" -o "$work/webos-init.o"
 "${cross}gcc" -std=c99 -O2 -Wall -Wextra -Werror -I"$WEBOS_SDL/include/SDL2" -c "$root/src/webos-controller.c" -o "$work/webos-controller.o"
+"${cross}gcc" -std=c99 -O2 -Wall -Wextra -Werror -I"$WEBOS_SDL/include/SDL2" -c "$root/src/webos-locale.c" -o "$work/webos-locale.o"
 # Avoid stale engine objects after platform changes.
 make_flags=(CC="${cross}gcc" CXX="${cross}g++" AR="${cross}ar" RANLIB="${cross}ranlib"
   HOSTCC=gcc HOSTCXX=g++ SDL2CONFIG="bash $root/scripts/sdl2-config" PKGCONFIG=false
   WITHOUT_GTK=1 USE_ASM=0 USE_POLYMOST="$polymost" USE_OPENGL="$gl"
   CPPFLAGS="-D_GNU_SOURCE" CFLAGS="-O2" CXXFLAGS="-O2" HOSTCXXFLAGS="-O2"
-  LDFLAGS="$work/webos-init.o $work/webos-controller.o -static-libgcc -static-libstdc++ -Wl,--disable-new-dtags,-rpath,'\$\$ORIGIN/lib' -Wl,-rpath-link,$WEBOS_SDL/lib -Wl,-rpath-link,$sysroot/usr/lib")
+  LDFLAGS="$work/webos-init.o $work/webos-controller.o $work/webos-locale.o -static-libgcc -static-libstdc++ -Wl,--disable-new-dtags,-rpath,'\$\$ORIGIN/lib' -Wl,-rpath-link,$WEBOS_SDL/lib -Wl,-rpath-link,$sysroot/usr/lib")
 make -C "$upstream" "${make_flags[@]}" veryclean
 make -C "$upstream" "${make_flags[@]}" -j"$(nproc)" duke3d
 
@@ -183,6 +188,7 @@ mkdir -p "$src_bundle"
 git -C "$upstream" archive HEAD | tar -xf - -C "$src_bundle"
 # Include the actual platform-specific display defaults used in the binary.
 cp "$upstream/src/config.c" "$src_bundle/src/config.c"
+cp "$upstream/src/menues.c" "$src_bundle/src/menues.c"
 for component in jfbuild jfmact jfaudiolib; do
     mkdir -p "$src_bundle/$component"
     git -C "$upstream/$component" archive HEAD | tar -xf - -C "$src_bundle/$component"
@@ -192,6 +198,8 @@ cp "$upstream/jfbuild/src/sdlayer2.c" "$src_bundle/jfbuild/src/sdlayer2.c"
 cp "$upstream/jfbuild/src/glbuild_fs.glsl" "$src_bundle/jfbuild/src/glbuild_fs.glsl"
 cp "$root/src/launcher.c" "$src_bundle/webos-init.c"
 cp "$root/src/webos-controller.c" "$src_bundle/webos-controller.c"
+cp "$root/src/webos-locale.c" "$src_bundle/webos-locale.c"
+cp "$root/scripts/translate-menus.py" "$src_bundle/translate-menus.py"
 cp "$root/scripts/build.sh" "$src_bundle/webos-build.sh"
 tar -czf "$dist/jfduke3d-source.tar.gz" -C "$src_bundle" .
 (cd "$dist" && sha256sum ./*.ipk > SHA256SUMS)

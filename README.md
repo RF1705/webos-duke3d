@@ -49,6 +49,10 @@ Connect the Bluetooth SNES controller before opening the app. The port includes 
 
 Player 1 LED is requested through the public Luna Bluetooth HID API, only for a matching Nintendo Bluetooth input device. On affected LG MediaTek firmware, the separate Bluetooth HID compatibility fix may still be necessary. LED failure does not block input. Actual controller and LED behavior on a TV remains to be tested.
 
+## Menu language
+
+The port reads webOS's UI locale from the public system settings API on first menu use, with SDL's preferred locale as a fallback. German TVs use German generic menu labels; English and other locales use English. To override it, create `language.txt` in the active state directory with `de`, `en` or `auto` on the first line, then restart. The bitmap font does not support umlauts, so German uses ae/oe/ue. Original episode/skill names, game dialogue, data and some specialised menus remain unchanged.
+
 ## License
 
 This project's build/launcher code is MIT-licensed. Upstream components retain their own licenses (including the Duke3D GPL and the Build engine license); these are included with the package where applicable. The workflow also produces a corresponding upstream source archive. Original game data, trademarks and artwork are not included. This is an unofficial community project.
