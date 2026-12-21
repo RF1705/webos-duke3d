@@ -27,12 +27,12 @@ Previously purchased copies of Duke Nukem 3D: Atomic Edition (including GOG) and
 
 1. Download the build artifact and install the IPK with webOS Device Manager or `ares-install --device <device> <file.ipk>`.
 2. On the TV, create `/media/developer/duke3d` and copy your own original `DUKE3D.GRP` (or `duke3d.grp`) into it.
-3. Launch the app. The GLES2 build defaults to 1920 × 1080; the software build defaults to 1280 × 720. Existing game settings take precedence. For diagnostics, inspect `/media/developer/duke3d/launcher.log` and `duke3d.log`.
-4. To keep the game data on a mounted NAS, put its **absolute directory path** on the first line of `/media/developer/duke3d/data-directory.txt`. The local directory remains the working directory for settings and saves.
+3. Launch the app. The GLES2 build defaults to 1920 × 1080; the software build defaults to 1280 × 720. Existing game settings take precedence. For diagnostics, inspect `/media/developer/duke3d/launcher.log` and `duke3d.log`, or `/media/developer/duke3d-state/` if the original data directory is not writable.
+4. To keep the game data on a mounted NAS, put its **absolute directory path** on the first line of `/media/developer/duke3d/data-directory.txt`. The state directory remains the working directory for settings and saves.
 
 The first milestone is native startup, picture, audio effects and input. MIDI music, input mapping, suspend/resume and old firmware support still need device tests and potentially further work. Rooted TV installation is the first test target; developer-mode support is unverified.
 
-If you copy the GRP over SSH as root, ensure the native app's sandbox user can access the data directory and write its configuration/log files. Do not run the app as root for normal use.
+If you copy the GRP over SSH as root, keep the data readable by the native app. If the original directory is not writable, the app uses `/media/developer/duke3d-state` for settings and logs, without changing file ownership. Do not run the app as root for normal use. The main executable is `duke3d` and initializes the platform in-process before SDL starts.
 
 ## License
 
