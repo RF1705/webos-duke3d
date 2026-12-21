@@ -7,5 +7,7 @@
   "title": "JFDuke3D",
   "icon": "icon.png",
   "requiredMemory": 128,
-  "requiredACG": []
+  "requiredACG": [],
+  "useAllKeyboardKeys": true,
+  "disableBackHistoryAPI": true
 }
