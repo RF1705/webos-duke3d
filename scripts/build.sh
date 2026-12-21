@@ -129,7 +129,7 @@ replace_once("void CONFIG_SetupJoystick( void )", "static int32 webos_snes_prese
 replace_once("   int32 scale;\n\n   if (scripthandle < 0) return;", "   int32 scale;\n\n   if (scripthandle < 0) { CONFIG_WebOSSNESDefaults(); return; }\n   SCRIPT_GetNumber(scripthandle, \"Controls\", \"WebOSSNESPreset\", &webos_snes_preset);")
 replace_once("   }\n\n/*\n===================\n=\n= CONFIG_ReadSetup", "   CONFIG_WebOSSNESDefaults();\n   if (webos_snes_preset) {\n       buildprintf(\"webOS SNES D-pad: up=%d down=%d left=%d right=%d\\n\",\n                  JoystickFunctions[joybutton_DpadUp][0], JoystickFunctions[joybutton_DpadDown][0],\n                  JoystickFunctions[joybutton_DpadLeft][0], JoystickFunctions[joybutton_DpadRight][0]);\n   }\n   }\n\n/*\n===================\n=\n= CONFIG_ReadSetup")
 replace_once("    SCRIPT_PutNumber( scripthandle, \"Controls\",\"UseJoystick\",UseJoystick,false,false);", "    SCRIPT_PutNumber( scripthandle, \"Controls\",\"UseJoystick\",UseJoystick,false,false);\n    SCRIPT_PutNumber( scripthandle, \"Controls\",\"WebOSSNESPreset\",webos_snes_preset,false,false);")
-replace_once("static int32 webos_snes_preset;", "static const char *webos_joystick_section = \"Controls\";\nextern int webos_xbox_active(void);\nstatic int32 webos_xbox_look_preset;\n#define WEBOS_XBOX_LOOK_X 16384\n#define WEBOS_XBOX_LOOK_Y (-16384)\n\nstatic void CONFIG_WebOSXboxDefaults(void)\n{\n    int i;\n    CONFIG_SetJoystickDefaults(CONFIG_DEFAULTS_MODERN);\n    JoystickFunctions[joybutton_Y][0] = CONFIG_FunctionNameToNum(\"Quick_Kick\");\n    JoystickFunctions[joybutton_LeftStick][0] = CONFIG_FunctionNameToNum(\"AutoRun\");\n    JoystickFunctions[joybutton_RightStick][0] = CONFIG_FunctionNameToNum(\"Center_View\");\n    for (i=0; i<MAXJOYBUTTONS; ++i)\n        CONTROL_MapButton(JoystickFunctions[i][0], i, FALSE, controldevice_joystick);\n    JoystickDigitalFunctions[4][1] = CONFIG_FunctionNameToNum(\"Run\");\n    CONTROL_MapDigitalAxis(4, JoystickDigitalFunctions[4][1], 1, controldevice_joystick);\n    for (i=0; i<4; ++i) {\n        JoystickAnalogueDead[i] = 4096;\n        CONTROL_SetJoyAxisDead(i, JoystickAnalogueDead[i]);\n    }\n    JoystickAnalogueScale[2] = WEBOS_XBOX_LOOK_X;\n    JoystickAnalogueScale[3] = WEBOS_XBOX_LOOK_Y;\n    CONTROL_SetAnalogAxisScale(2, JoystickAnalogueScale[2], controldevice_joystick);\n    CONTROL_SetAnalogAxisScale(3, JoystickAnalogueScale[3], controldevice_joystick);\n    webos_xbox_look_preset = 1;\n    UseJoystick = 1;\n    buildprintf(\"webOS Xbox: twin-stick profile active\\n\");\n}\n\nstatic int32 webos_snes_preset;")
+replace_once("static int32 webos_snes_preset;", "static const char *webos_joystick_section = \"Controls\";\nextern int webos_xbox_active(void);\nint webos_xbox_controls(void) { return !strcmp(webos_joystick_section, \"Controls Xbox\"); }\nstatic int32 webos_xbox_look_preset;\n#define WEBOS_XBOX_MOVE 20480\n#define WEBOS_XBOX_LOOK_X 8192\n#define WEBOS_XBOX_LOOK_Y (-8192)\n\nstatic void CONFIG_WebOSXboxDefaults(void)\n{\n    int i;\n    CONFIG_SetJoystickDefaults(CONFIG_DEFAULTS_MODERN);\n    JoystickFunctions[joybutton_Y][0] = CONFIG_FunctionNameToNum(\"Quick_Kick\");\n    JoystickFunctions[joybutton_LeftStick][0] = CONFIG_FunctionNameToNum(\"AutoRun\");\n    JoystickFunctions[joybutton_RightStick][0] = CONFIG_FunctionNameToNum(\"Center_View\");\n    for (i=0; i<MAXJOYBUTTONS; ++i)\n        CONTROL_MapButton(JoystickFunctions[i][0], i, FALSE, controldevice_joystick);\n    JoystickDigitalFunctions[4][1] = CONFIG_FunctionNameToNum(\"Run\");\n    CONTROL_MapDigitalAxis(4, JoystickDigitalFunctions[4][1], 1, controldevice_joystick);\n    for (i=0; i<4; ++i) {\n        JoystickAnalogueDead[i] = 4096;\n        CONTROL_SetJoyAxisDead(i, JoystickAnalogueDead[i]);\n    }\n    JoystickAnalogueScale[0] = WEBOS_XBOX_MOVE;\n    JoystickAnalogueScale[1] = WEBOS_XBOX_MOVE;\n    JoystickAnalogueScale[2] = WEBOS_XBOX_LOOK_X;\n    JoystickAnalogueScale[3] = WEBOS_XBOX_LOOK_Y;\n    for (i=0; i<4; ++i)\n        CONTROL_SetAnalogAxisScale(i, JoystickAnalogueScale[i], controldevice_joystick);\n    webos_xbox_look_preset = 2;\n    UseJoystick = 1;\n    buildprintf(\"webOS Xbox: twin-stick profile active\\n\");\n}\n\nstatic int32 webos_snes_preset;")
 replace_once("   if (scripthandle < 0) { CONFIG_WebOSSNESDefaults(); return; }\n   SCRIPT_GetNumber(scripthandle, \"Controls\", \"WebOSSNESPreset\", &webos_snes_preset);", "   if (webos_xbox_active()) {\n       webos_joystick_section = \"Controls Xbox\";\n       CONFIG_WebOSXboxDefaults();\n   }\n   if (scripthandle < 0) { CONFIG_WebOSSNESDefaults(); return; }\n   SCRIPT_GetNumber(scripthandle, \"Controls\", \"WebOSSNESPreset\", &webos_snes_preset);\n   if (webos_xbox_active()) {\n       SCRIPT_GetNumber(scripthandle, webos_joystick_section, \"UseJoystick\", &UseJoystick);\n       webos_xbox_look_preset = 0;\n       SCRIPT_GetNumber(scripthandle, webos_joystick_section, \"LookPreset\", &webos_xbox_look_preset);\n   }")
 # Keep each joystick's bindings in its own section. Preserve the existing
 # Controls section for SNES and other controllers, including the SNES marker.
@@ -155,14 +155,20 @@ part = text[start:end]
 anchor = "   for (i=0;i<MAXJOYBUTTONS;i++)\n      {\n         CONTROL_MapButton"
 if part.count(anchor) != 1:
     sys.exit("Xbox look migration anchor not found exactly once")
-part = part.replace(anchor, """   if (webos_xbox_active() && webos_xbox_look_preset < 1) {
+part = part.replace(anchor, """   if (webos_xbox_active() && webos_xbox_look_preset < 2) {
+       if (JoystickAnalogueAxes[0] == CONFIG_AnalogNameToNum("analog_strafing") &&
+           JoystickAnalogueScale[0] == 65536)
+           JoystickAnalogueScale[0] = WEBOS_XBOX_MOVE;
+       if (JoystickAnalogueAxes[1] == CONFIG_AnalogNameToNum("analog_moving") &&
+           JoystickAnalogueScale[1] == 65536)
+           JoystickAnalogueScale[1] = WEBOS_XBOX_MOVE;
        if (JoystickAnalogueAxes[2] == CONFIG_AnalogNameToNum("analog_turning") &&
-           JoystickAnalogueScale[2] == 65536)
+           (JoystickAnalogueScale[2] == 65536 || JoystickAnalogueScale[2] == 16384))
            JoystickAnalogueScale[2] = WEBOS_XBOX_LOOK_X;
        if (JoystickAnalogueAxes[3] == CONFIG_AnalogNameToNum("analog_lookingupanddown") &&
-           JoystickAnalogueScale[3] == 65536)
+           (JoystickAnalogueScale[3] == 65536 || JoystickAnalogueScale[3] == -16384))
            JoystickAnalogueScale[3] = WEBOS_XBOX_LOOK_Y;
-       webos_xbox_look_preset = 1;
+       webos_xbox_look_preset = 2;
    }
 
 """ + anchor, 1)
@@ -174,6 +180,26 @@ PY
 # Localise only generic UI labels, leaving the original GRP and episode text alone.
 git -C "$upstream" show HEAD:src/menues.c > "$upstream/src/menues.c"
 python3 "$root/scripts/translate-menus.py" "$upstream/src/menues.c" "$root/src/webos-locale.c"
+
+# Keep the analog Xbox walking speed at the same maximum as keyboard walking.
+# The Run action (LT/autorun) doubles the analog movement, as it does for keys.
+git -C "$upstream" show HEAD:src/player.c | python3 -c '
+import sys
+text = sys.stdin.read()
+def replace_once(old, new):
+    global text
+    if text.count(old) != 1:
+        sys.exit("Xbox analog movement patch anchor not found exactly once: " + old)
+    text = text.replace(old, new, 1)
+replace_once("void getinput(short snum)\n", "extern int webos_xbox_controls(void);\n\nvoid getinput(short snum)\n")
+replace_once("    svel -= info.dx;\n    vel = -info.dz;",
+             "    if (webos_xbox_controls() && running) {\n"
+             "        info.dx *= 2;\n"
+             "        info.dz *= 2;\n"
+             "    }\n"
+             "    svel -= info.dx;\n    vel = -info.dz;")
+sys.stdout.write(text)
+' > "$upstream/src/player.c"
 
 cross="$sdk/bin/arm-webos-linux-gnueabi-"
 sysroot=$("${cross}gcc" -print-sysroot)
@@ -231,6 +257,7 @@ git -C "$upstream" archive HEAD | tar -xf - -C "$src_bundle"
 # Include the actual platform-specific display defaults used in the binary.
 cp "$upstream/src/config.c" "$src_bundle/src/config.c"
 cp "$upstream/src/menues.c" "$src_bundle/src/menues.c"
+cp "$upstream/src/player.c" "$src_bundle/src/player.c"
 for component in jfbuild jfmact jfaudiolib; do
     mkdir -p "$src_bundle/$component"
     git -C "$upstream/$component" archive HEAD | tar -xf - -C "$src_bundle/$component"
