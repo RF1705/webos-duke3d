@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,13 +18,26 @@ static int join(char *out, size_t size, const char *dir, const char *name)
     return n >= 0 && (size_t)n < size ? 0 : -1;
 }
 
-int main(void)
+static int env_default(const char *name, const char *value)
+{
+    const char *current = getenv(name);
+    return current && *current ? 0 : setenv(name, value, 1);
+}
+
+int main(int argc, char **argv)
 {
     char app[PATH_MAX], binary[PATH_MAX], lib[PATH_MAX], data[PATH_MAX];
     char grp[PATH_MAX], search[PATH_MAX + 3];
     ssize_t n = readlink("/proc/self/exe", app, sizeof(app) - 1);
-    if (n <= 0 || (size_t)n == sizeof(app) - 1) return 1;
-    app[n] = '\0';
+    if (n > 0 && (size_t)n < sizeof(app) - 1) {
+        app[n] = '\0';
+    } else if (argc > 0 && argv[0][0] == '/' && strlen(argv[0]) < sizeof(app)) {
+        /* /proc/self/exe may be unavailable in the native app jail. */
+        strcpy(app, argv[0]);
+    } else {
+        fprintf(stderr, "Cannot determine launcher directory\n");
+        return 1;
+    }
     char *slash = strrchr(app, '/');
     if (!slash) return 1;
     *slash = '\0';
@@ -35,8 +49,14 @@ int main(void)
         return 1;
     }
     if (chdir(DATA_DIR)) { perror("chdir " DATA_DIR); return 1; }
-    if (!freopen("launcher.log", "w", stderr)) return 1;
-    if (dup2(fileno(stderr), STDOUT_FILENO) < 0) return 1;
+    int logfd = open("launcher.log", O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0644);
+    if (logfd < 0) { perror("open launcher.log"); return 1; }
+    if (dup2(logfd, STDERR_FILENO) < 0 || dup2(logfd, STDOUT_FILENO) < 0) {
+        perror("dup2 launcher.log");
+        close(logfd);
+        return 1;
+    }
+    if (logfd > STDERR_FILENO) close(logfd);
     setvbuf(stdout, NULL, _IOLBF, 0);
 
     strcpy(data, DATA_DIR);
@@ -68,8 +88,10 @@ int main(void)
     fclose(f);
     if (setenv("DUKE3DGRP", name, 1) ||
         setenv("LD_LIBRARY_PATH", lib, 1) ||
-        setenv("SDL_VIDEODRIVER", "wayland", 0) ||
-        setenv("SDL_AUDIODRIVER", "pulseaudio", 0)) {
+        env_default("APPID", "com.rf1705.jfduke3d") ||
+        env_default("XDG_RUNTIME_DIR", "/tmp/xdg") ||
+        env_default("SDL_VIDEODRIVER", "wayland") ||
+        env_default("SDL_AUDIODRIVER", "pulseaudio")) {
         perror("setenv");
         return 1;
     }
