@@ -15,7 +15,7 @@ npm install -g @webos-tools/cli
 bash scripts/build.sh
 ```
 
-The build pins the upstream source revision, uses its recorded submodules, downloads the webOS SDK and SDL2, disables x86 assembly and GTK, and targets GLES2. Set `RENDERER=software` to build without OpenGL.
+The build pins the upstream source revision, uses its recorded submodules, downloads the webOS SDK and SDL2, disables x86 assembly and GTK, and targets GLES2. A single GLES2/Polymost IPK is built; upstream software-rendering fallback remains available at runtime.
 
 ## Where to get the game data
 
@@ -27,7 +27,7 @@ Previously purchased copies of Duke Nukem 3D: Atomic Edition (including GOG) and
 
 1. Download the build artifact and install the IPK with webOS Device Manager or `ares-install --device <device> <file.ipk>`.
 2. On the TV, create `/media/developer/duke3d` and copy your own original `DUKE3D.GRP` (or `duke3d.grp`) into it.
-3. Launch the app. The GLES2 build defaults to 1920 × 1080; the software build defaults to 1280 × 720. Existing game settings take precedence. For diagnostics, inspect `/media/developer/duke3d/launcher.log` and `duke3d.log`, or `/media/developer/duke3d-state/` if the original data directory is not writable.
+3. Launch the app. The build requests 1920 × 1080 by default; the actual fullscreen surface depends on the TV. Existing game settings take precedence. For diagnostics, inspect `/media/developer/duke3d/launcher.log` and `duke3d.log`, or `/media/developer/duke3d-state/` if the original data directory is not writable.
 4. To keep the game data on a mounted NAS, put its **absolute directory path** on the first line of `/media/developer/duke3d/data-directory.txt`. The state directory remains the working directory for settings and saves.
 
 The first milestone is native startup, picture, audio effects and input. MIDI music, input mapping, suspend/resume and old firmware support still need device tests and potentially further work. Rooted TV installation is the first test target; developer-mode support is unverified.
