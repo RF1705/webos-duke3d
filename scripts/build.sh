@@ -13,11 +13,8 @@ sdk_tag=webos-a38c582
 sdl_tag=release-2.30.12-webos.5
 sdl_archive=SDL2-2.30.12-webos.tar.gz
 mkdir -p "$work" "$dist"
-case "${RENDERER:-gles2}" in
-    gles2) gl=12; polymost=1; width=1920; height=1080; bpp=32 ;;
-    software) gl=0; polymost=0; width=1280; height=720; bpp=8 ;;
-    *) echo "Unsupported RENDERER" >&2; exit 2 ;;
-esac
+# Single native GLES2/Polymost build, including the upstream runtime fallback.
+gl=12; polymost=1; width=1920; height=1080; bpp=32
 if [[ ! -x "$sdk/bin/arm-webos-linux-gnueabi-gcc" ]]; then
     curl -fsSL --retry 3 "https://github.com/openlgtv/buildroot-nc4/releases/download/$sdk_tag/arm-webos-linux-gnueabi_sdk-buildroot-x86_64.tar.gz" -o "$work/sdk.tar.gz"
     tar -xzf "$work/sdk.tar.gz" -C "$work"
@@ -74,7 +71,7 @@ git -C "$upstream/jfbuild" show HEAD:src/glbuild_fs.glsl | sed '/^#ifdef GL_ES$/
 grep -Fxq 'precision mediump float;' "$upstream/jfbuild/src/glbuild_fs.glsl"
 
 # Change only the upstream first-run display defaults, not saved settings.
-# Generate from the pinned revision each time so switching renderer is safe.
+# Generate from the pinned revision each time for repeatable builds.
 git -C "$upstream" show HEAD:src/config.c | sed \
   -e "s/^int32 ScreenWidth = 640;$/int32 ScreenWidth = $width;/" \
   -e "s/^int32 ScreenHeight = 480;$/int32 ScreenHeight = $height;/" \
@@ -91,7 +88,7 @@ printf '%s\n' '#include <stdio.h>' '#include <sys/stat.h>' '#include <dirent.h>'
   "${cross}gcc" -D_GNU_SOURCE -std=c99 -Werror -x c -c -o "$work/posix-probe.o" -
 # Link the native startup helper into the executable named by appinfo.json.
 "${cross}gcc" -std=c99 -O2 -Wall -Wextra -Werror -c "$root/src/launcher.c" -o "$work/webos-init.o"
-# Avoid a stale engine build when switching renderers.
+# Avoid stale engine objects after platform changes.
 make_flags=(CC="${cross}gcc" CXX="${cross}g++" AR="${cross}ar" RANLIB="${cross}ranlib"
   HOSTCC=gcc HOSTCXX=g++ SDL2CONFIG="bash $root/scripts/sdl2-config" PKGCONFIG=false
   WITHOUT_GTK=1 USE_ASM=0 USE_POLYMOST="$polymost" USE_OPENGL="$gl"
