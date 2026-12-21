@@ -6,16 +6,14 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: webos-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        renderer: [gles2, software]
-    env:
-      RENDERER: ${{ matrix.renderer }}
+    name: ARM GLES2
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -32,6 +30,6 @@ jobs:
         run: bash scripts/build.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: jfduke3d-webos-${{ matrix.renderer }}
+          name: jfduke3d-webos-gles2
           path: dist/
           if-no-files-found: error
