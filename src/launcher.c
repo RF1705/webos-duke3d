@@ -11,6 +11,9 @@
 #ifndef DATA_DIR
 #define DATA_DIR "/media/developer/duke3d"
 #endif
+#ifndef STATE_DIR
+#define STATE_DIR "/media/developer/duke3d-state"
+#endif
 
 static int join(char *out, size_t size, const char *dir, const char *name)
 {
@@ -24,32 +27,44 @@ static int env_default(const char *name, const char *value)
     return current && *current ? 0 : setenv(name, value, 1);
 }
 
-int main(int argc, char **argv)
+/* Use the original data directory when possible; a root-created data folder
+ * must not prevent a non-root native app from writing its settings. */
+static int open_state(const char *dir)
 {
-    char app[PATH_MAX], binary[PATH_MAX], lib[PATH_MAX], data[PATH_MAX];
-    char grp[PATH_MAX], search[PATH_MAX + 3];
-    ssize_t n = readlink("/proc/self/exe", app, sizeof(app) - 1);
-    if (n > 0 && (size_t)n < sizeof(app) - 1) {
-        app[n] = '\0';
-    } else if (argc > 0 && argv[0][0] == '/' && strlen(argv[0]) < sizeof(app)) {
-        /* /proc/self/exe may be unavailable in the native app jail. */
-        strcpy(app, argv[0]);
-    } else {
-        fprintf(stderr, "Cannot determine launcher directory\n");
-        return 1;
+    char path[PATH_MAX];
+    const char *files[] = {"duke3d.log", "duke3d.cfg", "grpfiles.cache",
+                           "user_profiles_disabled", NULL};
+    if (access(dir, W_OK | X_OK) < 0) return -1;
+    for (int i = 0; files[i]; ++i) {
+        if (join(path, sizeof(path), dir, files[i])) return -1;
+        if (access(path, F_OK) == 0 && access(path, W_OK) < 0) return -1;
     }
-    char *slash = strrchr(app, '/');
-    if (!slash) return 1;
-    *slash = '\0';
-    if (join(binary, sizeof(binary), app, "duke3d") ||
-        join(lib, sizeof(lib), app, "lib")) return 1;
+    if (join(path, sizeof(path), dir, "launcher.log")) return -1;
+    return open(path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0644);
+}
+
+/* Called by JFBuild's actual main() before SDL_Init. Keep the executable
+ * registered by webOS running throughout startup; never exec another process. */
+int webos_prepare(int *argc, char ***argv)
+{
+    char data[PATH_MAX], grp[PATH_MAX], path[PATH_MAX];
+    static char search[PATH_MAX + 3];
+    static char *args[3];
+    const char *state = DATA_DIR;
 
     if (mkdir(DATA_DIR, 0755) && errno != EEXIST) {
         perror("mkdir " DATA_DIR);
         return 1;
     }
-    if (chdir(DATA_DIR)) { perror("chdir " DATA_DIR); return 1; }
-    int logfd = open("launcher.log", O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0644);
+    int logfd = open_state(state);
+    if (logfd < 0) {
+        state = STATE_DIR;
+        if (mkdir(state, 0755) && errno != EEXIST) {
+            perror("mkdir " STATE_DIR);
+            return 1;
+        }
+        logfd = open_state(state);
+    }
     if (logfd < 0) { perror("open launcher.log"); return 1; }
     if (dup2(logfd, STDERR_FILENO) < 0 || dup2(logfd, STDOUT_FILENO) < 0) {
         perror("dup2 launcher.log");
@@ -58,9 +73,13 @@ int main(int argc, char **argv)
     }
     if (logfd > STDERR_FILENO) close(logfd);
     setvbuf(stdout, NULL, _IOLBF, 0);
+    printf("webOS startup: uid=%ld gid=%ld state=%s\n",
+           (long)getuid(), (long)getgid(), state);
+    if (chdir(state)) { perror("chdir state"); return 1; }
 
     strcpy(data, DATA_DIR);
-    FILE *f = fopen("data-directory.txt", "r");
+    if (join(path, sizeof(path), DATA_DIR, "data-directory.txt")) return 1;
+    FILE *f = fopen(path, "r");
     if (f) {
         if (!fgets(data, sizeof(data), f) || data[0] != '/' ||
             (!strchr(data, '\n') && !feof(f))) {
@@ -82,12 +101,10 @@ int main(int argc, char **argv)
         }
     }
 
-    /* Upstream portable mode: leave config and saves in our local directory. */
     f = fopen("user_profiles_disabled", "a");
     if (!f) { perror("user_profiles_disabled"); return 1; }
     fclose(f);
     if (setenv("DUKE3DGRP", name, 1) ||
-        setenv("LD_LIBRARY_PATH", lib, 1) ||
         env_default("APPID", "com.rf1705.jfduke3d") ||
         env_default("XDG_RUNTIME_DIR", "/tmp/xdg") ||
         setenv("SDL_WEBOS_ACCESS_POLICY_KEYS_BACK", "true", 1) ||
@@ -97,9 +114,12 @@ int main(int argc, char **argv)
         return 1;
     }
     snprintf(search, sizeof(search), "-j%s", data);
-    printf("Launching %s; data=%s; group=%s\n", binary, data, name);
-    char *args[] = { binary, search, NULL };
-    execv(binary, args);
-    perror("execv");
-    return 1;
+    printf("Starting engine in-process; data=%s; group=%s\n", data, name);
+    /* Ignore webOS JSON launch metadata; JFDuke expects its own CLI options. */
+    args[0] = (*argv)[0];
+    args[1] = search;
+    args[2] = NULL;
+    *argc = 2;
+    *argv = args;
+    return 0;
 }
