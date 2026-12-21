@@ -38,9 +38,14 @@ int webos_controller_is_snes(SDL_GameController *pad)
     SDL_Joystick *joy = SDL_GameControllerGetJoystick(pad);
     char guid[33];
     SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(joy), guid, sizeof(guid));
-    return (SDL_JoystickGetVendor(joy) == 0x057e &&
-            SDL_JoystickGetProduct(joy) == 0x2017) ||
-        !strcmp(guid, "00000000534e455320436f6e74726f00");
+    const char *name = SDL_JoystickName(joy);
+    const char *mapped = SDL_GameControllerName(pad);
+    int snes = (SDL_JoystickGetVendor(joy) == 0x057e &&
+                SDL_JoystickGetProduct(joy) == 0x2017) ||
+        !strcmp(guid, "00000000534e455320436f6e74726f00") ||
+        (name && !strcmp(name, "SNES Controller")) ||
+        (mapped && !strcmp(mapped, "Nintendo Switch Online SNES Controller"));
+    return snes;
 }
 
 /* Read the Phys address for the exact joystick handler and Nintendo VID/PID.
