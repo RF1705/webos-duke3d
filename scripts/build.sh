@@ -50,8 +50,28 @@ replacement = ("\t\t\t\t/* webOS Magic Remote Back is the normal Escape key. */\
                "\t\t\t\t\tev.key.keysym.scancode = SDL_SCANCODE_ESCAPE;\n" + anchor)
 if text.count(anchor) != 1:
     sys.exit("JFBuild Back key patch anchor not found exactly once")
-sys.stdout.write(text.replace(anchor, replacement, 1))
+text = text.replace(anchor, replacement, 1)
+def replace_once(old, new):
+    global text
+    if text.count(old) != 1:
+        sys.exit("JFBuild webOS patch anchor not found exactly once: " + old)
+    text = text.replace(old, new, 1)
+
+# Prepare the native app in the actual executable before SDL registers it.
+replace_once("int main(int argc, char *argv[])\n{\n\tint r;",
+             "extern int webos_prepare(int *, char ***);\n\nint main(int argc, char *argv[])\n{\n\tint r;\n\n\tif (webos_prepare(&argc, &argv)) return 1;")
+# Desktop compositors do not need an exclusive display mode switch.
+replace_once("\t\tn = SDL_GetNumDisplayModes(displays[i].index);\n\t\tfor (int j=0; j<n; j++) {\n\t\t\tSDL_DisplayMode mode;\n\t\t\tSDL_GetDisplayMode(displays[i].index, j, &mode);\n\t\t\tif (SDL_BITSPERPIXEL(mode.format) <= 8) continue;\n\t\t\taddvalidmode(mode.w, mode.h, SDL_BITSPERPIXEL(mode.format), 1, i, mode.refresh_rate, j);\n\t\t}",
+             "\t\t/* webOS Wayland exposes the desktop surface, not exclusive modes. */\n\t\taddvalidmode(displays[i].mode.w, displays[i].mode.h, 32, 1, i, 0, -1);\n\t\tbuildprintf(\"webOS desktop mode: %dx%d\\n\", displays[i].mode.w, displays[i].mode.h);")
+replace_once("int i, n, maxx, maxy;", "int i, maxx, maxy;")
+replace_once("if (bitspp > 8) flags |= SDL_WINDOW_FULLSCREEN;\n\t\t\telse flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;", "flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;")
+replace_once("} else if ((fullsc&255) && bitspp>8) {\n\t\t\tSDL_DisplayMode mode;\n\t\t\tif (SDL_GetDisplayMode(displays[display].index, validmode[modenum].extra, &mode) == 0) {\n\t\t\t\tif (SDL_SetWindowDisplayMode(sdl_window, &mode) < 0) {\n\t\t\t\t\tbuildprintf(\"Error setting window display mode: %s\\n\", SDL_GetError());\n\t\t\t\t}\n\t\t\t}\n\t\t}", "}")
+sys.stdout.write(text)
 ' > "$upstream/jfbuild/src/sdlayer2.c"
+
+# GLSL ES fragment shaders require an explicit default float precision.
+git -C "$upstream/jfbuild" show HEAD:src/glbuild_fs.glsl | sed '/^#ifdef GL_ES$/a\precision mediump float;' > "$upstream/jfbuild/src/glbuild_fs.glsl"
+grep -Fxq 'precision mediump float;' "$upstream/jfbuild/src/glbuild_fs.glsl"
 
 # Change only the upstream first-run display defaults, not saved settings.
 # Generate from the pinned revision each time so switching renderer is safe.
@@ -69,12 +89,14 @@ sysroot=$("${cross}gcc" -print-sysroot)
 # Verify the required declarations with the actual target compiler.
 printf '%s\n' '#include <stdio.h>' '#include <sys/stat.h>' '#include <dirent.h>' 'int probe(FILE *f, DIR *d) { struct stat st; return fileno(f) + fstatat(dirfd(d), ".", &st, 0) + S_IFDIR + S_IFREG + S_IFLNK; }' | \
   "${cross}gcc" -D_GNU_SOURCE -std=c99 -Werror -x c -c -o "$work/posix-probe.o" -
+# Link the native startup helper into the executable named by appinfo.json.
+"${cross}gcc" -std=c99 -O2 -Wall -Wextra -Werror -c "$root/src/launcher.c" -o "$work/webos-init.o"
 # Avoid a stale engine build when switching renderers.
 make_flags=(CC="${cross}gcc" CXX="${cross}g++" AR="${cross}ar" RANLIB="${cross}ranlib"
   HOSTCC=gcc HOSTCXX=g++ SDL2CONFIG="bash $root/scripts/sdl2-config" PKGCONFIG=false
   WITHOUT_GTK=1 USE_ASM=0 USE_POLYMOST="$polymost" USE_OPENGL="$gl"
   CPPFLAGS="-D_GNU_SOURCE" CFLAGS="-O2" CXXFLAGS="-O2" HOSTCXXFLAGS="-O2"
-  LDFLAGS="-static-libgcc -static-libstdc++ -Wl,-rpath-link,$WEBOS_SDL/lib -Wl,-rpath-link,$sysroot/usr/lib")
+  LDFLAGS="$work/webos-init.o -static-libgcc -static-libstdc++ -Wl,--disable-new-dtags,-rpath,'\$\$ORIGIN/lib' -Wl,-rpath-link,$WEBOS_SDL/lib -Wl,-rpath-link,$sysroot/usr/lib")
 make -C "$upstream" "${make_flags[@]}" veryclean
 make -C "$upstream" "${make_flags[@]}" -j"$(nproc)" duke3d
 
@@ -83,7 +105,6 @@ mkdir -p "$stage/lib" "$stage/licenses"
 cp "$root/package/appinfo.json" "$stage/"
 python3 "$root/scripts/icon.py" "$stage/icon.png"
 install -m 755 "$upstream/duke3d" "$stage/duke3d"
-"${cross}gcc" -std=c99 -O2 -Wall -Wextra -Werror "$root/src/launcher.c" -o "$stage/launcher"
 cp -L "$WEBOS_SDL/lib/libSDL2-2.0.so.0" "$stage/lib/"
 # Bundle only SDL companion libraries shipped in its release; system libs stay on the TV.
 for lib in "$WEBOS_SDL"/lib/libhelpers.so*; do
@@ -100,11 +121,12 @@ find "$WEBOS_SDL" -maxdepth 2 -type f \( -iname '*license*' -o -iname '*copying*
 printf 'JFDuke3D source: https://github.com/jonof/jfduke3d/tree/%s\nSDL: https://github.com/webosbrew/SDL-webOS/tree/%s\nSDK: %s\n' "$source_rev" "$sdl_tag" "$sdk_tag" > "$stage/licenses/SOURCES.txt"
 "${cross}readelf" -h "$stage/duke3d" | tee "$dist/elf.txt"
 grep -Eq 'Machine:.*ARM' "$dist/elf.txt"
-for path in "$stage/launcher" "$stage/duke3d" "$stage/lib/"*; do
+for path in "$stage/duke3d" "$stage/lib/"*; do
     echo "=== $(basename "$path") ==="
     "${cross}readelf" -d "$path"
 done >> "$dist/elf.txt"
-"${cross}strip" "$stage/duke3d" "$stage/launcher"
+grep -Fq '$ORIGIN/lib' "$dist/elf.txt"
+"${cross}strip" "$stage/duke3d"
 ares-package --no-minify --outdir "$dist" "$stage"
 # Provide corresponding upstream source (including pinned submodules) with the CI artifact.
 git -C "$upstream" submodule status --recursive > "$dist/upstream-submodules.txt"
@@ -120,5 +142,8 @@ for component in jfbuild jfmact jfaudiolib; do
 done
 # Include the modified webOS platform input layer in the corresponding source.
 cp "$upstream/jfbuild/src/sdlayer2.c" "$src_bundle/jfbuild/src/sdlayer2.c"
+cp "$upstream/jfbuild/src/glbuild_fs.glsl" "$src_bundle/jfbuild/src/glbuild_fs.glsl"
+cp "$root/src/launcher.c" "$src_bundle/webos-init.c"
+cp "$root/scripts/build.sh" "$src_bundle/webos-build.sh"
 tar -czf "$dist/jfduke3d-source.tar.gz" -C "$src_bundle" .
 (cd "$dist" && sha256sum ./*.ipk > SHA256SUMS)
