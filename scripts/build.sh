@@ -223,4 +223,4 @@ cp "$root/src/webos-locale.c" "$src_bundle/webos-locale.c"
 cp "$root/scripts/translate-menus.py" "$src_bundle/translate-menus.py"
 cp "$root/scripts/build.sh" "$src_bundle/webos-build.sh"
 tar -czf "$dist/jfduke3d-source.tar.gz" -C "$src_bundle" .
-(cd "$dist" && sha256sum ./*.ipk > SHA256SUMS)
+(cd "$dist" && sha256sum ./*.ipk jfduke3d-source.tar.gz > SHA256SUMS)

@@ -1,0 +1,109 @@
+name: Release webOS IPK
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      prerelease:
+        description: Mark the release as a prerelease
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: webos-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      commit: ${{ steps.version.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate release version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import json; print(json.load(open("package/appinfo.json"))["version"])')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="v$version"
+          case "$GITHUB_REF" in
+            refs/tags/*)
+              if [[ "$GITHUB_REF_NAME" != "$tag" ]]; then
+                echo "::error::Release tag must match package/appinfo.json ($tag)"
+                exit 1
+              fi
+              ;;
+            refs/heads/main) ;;
+            *) echo "::error::Releases must use main or a matching version tag"; exit 1 ;;
+          esac
+          printf 'tag=%s\ncommit=%s\n' "$tag" "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    uses: ./.github/workflows/build.yml
+    permissions:
+      contents: read
+
+  publish:
+    needs: [prepare, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: jfduke3d-webos-gles2
+          path: dist
+      - name: Validate release artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          shopt -s nullglob
+          ipks=(*.ipk)
+          [[ ${#ipks[@]} -eq 1 ]]
+          test -s "${ipks[0]}"
+          test -s jfduke3d-source.tar.gz
+          test -s upstream-submodules.txt
+          sha256sum -c SHA256SUMS
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          COMMIT: ${{ needs.prepare.outputs.commit }}
+          PRERELEASE: ${{ inputs.prerelease || false }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Refuse to reuse a version if its tag points to a different commit.
+          remote_tag=$(git ls-remote --tags origin "refs/tags/$TAG" "refs/tags/$TAG^{}")
+          args=(--target "$COMMIT")
+          if [[ -n "$remote_tag" ]]; then
+            target=$(awk '$2 ~ /\^\{\}$/ { print $1; found=1 } END { if (!found) print "" }' <<< "$remote_tag")
+            if [[ -z "$target" ]]; then
+              target=$(awk -v ref="refs/tags/$TAG" '$2 == ref { print $1 }' <<< "$remote_tag")
+            fi
+            if [[ "$target" != "$COMMIT" ]]; then
+              echo "::error::Existing tag $TAG refers to a different commit; bump the version."
+              exit 1
+            fi
+            args=(--verify-tag)
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::Release $TAG already exists; bump the package version."
+            exit 1
+          fi
+          if [[ "$PRERELEASE" == "true" ]]; then args+=(--prerelease); fi
+          gh release create "$TAG" dist/*.ipk dist/jfduke3d-source.tar.gz \
+            dist/SHA256SUMS dist/upstream-submodules.txt \
+            "${args[@]}" --title "JFDuke3D $TAG" --generate-notes \
+            --notes "Native LG webOS package (ARM/GLES2). Requires your own compatible DUKE3D.GRP; no commercial game data is included. See the README for installation and controller details."
