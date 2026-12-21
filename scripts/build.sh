@@ -36,15 +36,26 @@ git -C "$upstream" checkout --detach "$source_rev"
 git -C "$upstream" submodule update --init --recursive
 
 # SDL-webOS 2.30 exposes the LG Back key as SDL_SCANCODE_WEBOS_BACK (482).
-# Translate both key-down and key-up at JFBuild's input boundary; keep the
-# existing Escape menu handling and ordinary keyboard mappings unchanged.
+# JFBuild polls key state: webOS may deliver press and release together.
+# Emit a short Escape pulse for remote Back, without changing keyboard Escape.
 git -C "$upstream/jfbuild" show HEAD:src/sdlayer2.c | python3 -c '
 import sys
 text = sys.stdin.read()
 anchor = "\t\t\t\tcode = keytranslation[ev.key.keysym.scancode].normal;"
-replacement = ("\t\t\t\t/* webOS Magic Remote Back is the normal Escape key. */\n"
-               "\t\t\t\tif (ev.key.keysym.scancode == SDL_SCANCODE_WEBOS_BACK)\n"
-               "\t\t\t\t\tev.key.keysym.scancode = SDL_SCANCODE_ESCAPE;\n" + anchor)
+replacement = ("\t\t\t\t/* webOS Back press is an Escape pulse, even for paired SDL events. */\n"
+               "\t\t\t\tif (ev.key.keysym.scancode == SDL_SCANCODE_WEBOS_BACK ||\n"
+               "\t\t\t\t    ev.key.keysym.scancode == SDL_SCANCODE_AC_BACK) {\n"
+               "\t\t\t\t\tif (ev.type == SDL_KEYUP || ev.key.repeat || webos_back_pending) break;\n"
+               "\t\t\t\t\tbuildprintf(\"webOS Back scancode=%d -> Escape pulse\\n\", (int)ev.key.keysym.scancode);\n"
+               "\t\t\t\t\tev.key.keysym.scancode = SDL_SCANCODE_ESCAPE;\n"
+               "\t\t\t\t\tev.key.keysym.sym = SDLK_ESCAPE;\n"
+               "\t\t\t\t\twebos_back_release = ev;\n"
+               "\t\t\t\t\twebos_back_release.type = webos_back_release.key.type = SDL_KEYUP;\n"
+               "\t\t\t\t\twebos_back_release.key.state = SDL_RELEASED;\n"
+               "\t\t\t\t\twebos_back_release.key.repeat = 0;\n"
+               "\t\t\t\t\twebos_back_until = SDL_GetTicks() + 120;\n"
+               "\t\t\t\t\twebos_back_pending = 1;\n"
+               "\t\t\t\t}\n" + anchor)
 if text.count(anchor) != 1:
     sys.exit("JFBuild Back key patch anchor not found exactly once")
 text = text.replace(anchor, replacement, 1)
@@ -53,6 +64,19 @@ def replace_once(old, new):
     if text.count(old) != 1:
         sys.exit("JFBuild webOS patch anchor not found exactly once: " + old)
     text = text.replace(old, new, 1)
+
+# Deliver a delayed key-up through the existing keyboard path, not through an
+# SDL timer thread or an artificial keyboard state held indefinitely.
+replace_once("\tint eattextinput = 0;\n\n\twhile (SDL_PollEvent(&ev)) {",
+             "\tint eattextinput = 0;\n"
+             "\tstatic int webos_back_pending;\n"
+             "\tstatic Uint32 webos_back_until;\n"
+             "\tstatic SDL_Event webos_back_release;\n\n"
+             "\tfor (;;) {\n"
+             "\t\tif (webos_back_pending && SDL_TICKS_PASSED(SDL_GetTicks(), webos_back_until)) {\n"
+             "\t\t\tev = webos_back_release;\n"
+             "\t\t\twebos_back_pending = 0;\n"
+             "\t\t} else if (!SDL_PollEvent(&ev)) break;")
 
 # Prepare the native app in the actual executable before SDL registers it.
 replace_once("int main(int argc, char *argv[])\n{\n\tint r;",
