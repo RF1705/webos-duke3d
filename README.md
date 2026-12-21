@@ -34,6 +34,21 @@ The first milestone is native startup, picture, audio effects and input. MIDI mu
 
 If you copy the GRP over SSH as root, keep the data readable by the native app. If the original directory is not writable, the app uses `/media/developer/duke3d-state` for settings and logs, without changing file ownership. Do not run the app as root for normal use. The main executable is `duke3d` and initializes the platform in-process before SDL starts.
 
+## Nintendo Switch Online SNES controller
+
+Connect the Bluetooth SNES controller before opening the app. The port includes the two SDL mappings and classic Linux joystick workaround used in SonicWebMania. The first detected SNES controller receives a one-time joystick preset (saved in the game's config; later user remappings are preserved).
+
+| SDL button | Action |
+| --- | --- |
+| D-pad | Move forward/back and turn |
+| A / B | Fire / jump (confirm / cancel in menus) |
+| X / Y | Open / crouch |
+| L / R | Strafe left / right |
+| ZL / ZR | Previous / next weapon |
+| Select / Start | Map / menu |
+
+Player 1 LED is requested through the public Luna Bluetooth HID API, only for a matching Nintendo Bluetooth input device. On affected LG MediaTek firmware, the separate Bluetooth HID compatibility fix may still be necessary. LED failure does not block input. Actual controller and LED behavior on a TV remains to be tested.
+
 ## License
 
 This project's build/launcher code is MIT-licensed. Upstream components retain their own licenses (including the Duke3D GPL and the Build engine license); these are included with the package where applicable. The workflow also produces a corresponding upstream source archive. Original game data, trademarks and artwork are not included. This is an unofficial community project.

@@ -87,6 +87,13 @@ replace_once("\t\tn = SDL_GetNumDisplayModes(displays[i].index);\n\t\tfor (int j
 replace_once("int i, n, maxx, maxy;", "int i, maxx, maxy;")
 replace_once("if (bitspp > 8) flags |= SDL_WINDOW_FULLSCREEN;\n\t\t\telse flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;", "flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;")
 replace_once("} else if ((fullsc&255) && bitspp>8) {\n\t\t\tSDL_DisplayMode mode;\n\t\t\tif (SDL_GetDisplayMode(displays[display].index, validmode[modenum].extra, &mode) == 0) {\n\t\t\t\tif (SDL_SetWindowDisplayMode(sdl_window, &mode) < 0) {\n\t\t\t\t\tbuildprintf(\"Error setting window display mode: %s\\n\", SDL_GetError());\n\t\t\t\t}\n\t\t\t}\n\t\t}", "}")
+# Enable the same Nintendo SNES joystick and LED workaround as SonicWebMania.
+replace_once("static SDL_GameController *controller = NULL;", "static SDL_GameController *controller = NULL;\nextern void webos_controller_hints(void);\nextern void webos_controller_mappings(void);\nextern int webos_controller_is_snes(SDL_GameController *);\nextern void webos_controller_led(SDL_GameController *);\nextern void webos_controller_stop(void);\nint webos_snes_active(void) { return webos_controller_is_snes(controller); }")
+replace_once("\tbuildkeytranslationtable();", "\twebos_controller_hints();\n\tbuildkeytranslationtable();")
+replace_once("\t\t// Load an available controller mappings file.", "\t\twebos_controller_mappings();\n\t\t// Load an available controller mappings file.")
+replace_once("\t\t\t\tbuildprintf(\"Using controller %s\\n\", SDL_GameControllerName(controller));", "\t\t\t\tbuildprintf(\"Using controller %s\\n\", SDL_GameControllerName(controller));\n\t\t\t\tSDL_GameControllerSetPlayerIndex(controller, 0);\n\t\t\t\twebos_controller_led(controller);")
+replace_once("\tuninitmouse();\n\n\tif (controller)", "\tuninitmouse();\n\twebos_controller_stop();\n\n\tif (controller)")
+replace_once("\tsampletimer();\n\tstartwin_idle(NULL);", "\twebos_controller_led(controller);\n\tsampletimer();\n\tstartwin_idle(NULL);")
 sys.stdout.write(text)
 ' > "$upstream/jfbuild/src/sdlayer2.c"
 
@@ -104,6 +111,24 @@ grep -Fxq "int32 ScreenWidth = $width;" "$upstream/src/config.c"
 grep -Fxq "int32 ScreenHeight = $height;" "$upstream/src/config.c"
 grep -Fxq "int32 ScreenBPP = $bpp;" "$upstream/src/config.c"
 
+# Apply a one-time digital controller profile, keeping all later user mappings.
+python3 - "$upstream/src/config.c" <<'PY'
+import sys
+from pathlib import Path
+p = Path(sys.argv[1])
+text = p.read_text()
+def replace_once(old, new):
+    global text
+    if text.count(old) != 1:
+        sys.exit("SNES config patch anchor not found exactly once: " + old)
+    text = text.replace(old, new, 1)
+replace_once("void CONFIG_SetupJoystick( void )", "static int32 webos_snes_preset;\nextern int webos_snes_active(void);\n\nstatic void CONFIG_WebOSSNESDefaults(void)\n{\n    const char *buttons[] = {\"Fire\", \"Jump\", \"Open\", \"Crouch\", \"Map\", \"\", \"Show_Menu\", \"\", \"\", \"Strafe_Left\", \"Strafe_Right\", \"Move_Forward\", \"Move_Backward\", \"Turn_Left\", \"Turn_Right\"};\n    int i;\n    if (webos_snes_preset || !webos_snes_active()) return;\n    CONFIG_SetJoystickDefaults(CONFIG_DEFAULTS_CLASSIC);\n    for (i=0; i<(int)(sizeof(buttons)/sizeof(buttons[0])); ++i) {\n        JoystickFunctions[i][0] = CONFIG_FunctionNameToNum(buttons[i]);\n        JoystickFunctions[i][1] = -1;\n        CONTROL_MapButton(JoystickFunctions[i][0], i, FALSE, controldevice_joystick);\n        CONTROL_MapButton(-1, i, TRUE, controldevice_joystick);\n    }\n    for (i=0; i<MAXJOYAXES; ++i) {\n        JoystickDigitalFunctions[i][0] = JoystickDigitalFunctions[i][1] = -1;\n        CONTROL_MapDigitalAxis(i, -1, 0, controldevice_joystick);\n        CONTROL_MapDigitalAxis(i, -1, 1, controldevice_joystick);\n    }\n    JoystickDigitalFunctions[4][1] = CONFIG_FunctionNameToNum(\"Previous_Weapon\");\n    JoystickDigitalFunctions[5][1] = CONFIG_FunctionNameToNum(\"Next_Weapon\");\n    CONTROL_MapDigitalAxis(4, JoystickDigitalFunctions[4][1], 1, controldevice_joystick);\n    CONTROL_MapDigitalAxis(5, JoystickDigitalFunctions[5][1], 1, controldevice_joystick);\n    UseJoystick = 1;\n    webos_snes_preset = 1;\n}\n\nvoid CONFIG_SetupJoystick( void )")
+replace_once("   int32 scale;\n\n   if (scripthandle < 0) return;", "   int32 scale;\n\n   if (scripthandle < 0) { CONFIG_WebOSSNESDefaults(); return; }\n   SCRIPT_GetNumber(scripthandle, \"Controls\", \"WebOSSNESPreset\", &webos_snes_preset);")
+replace_once("   }\n\n/*\n===================\n=\n= CONFIG_ReadSetup", "   CONFIG_WebOSSNESDefaults();\n   }\n\n/*\n===================\n=\n= CONFIG_ReadSetup")
+replace_once("    SCRIPT_PutNumber( scripthandle, \"Controls\",\"UseJoystick\",UseJoystick,false,false);", "    SCRIPT_PutNumber( scripthandle, \"Controls\",\"UseJoystick\",UseJoystick,false,false);\n    SCRIPT_PutNumber( scripthandle, \"Controls\",\"WebOSSNESPreset\",webos_snes_preset,false,false);")
+p.write_text(text)
+PY
+
 cross="$sdk/bin/arm-webos-linux-gnueabi-"
 sysroot=$("${cross}gcc" -print-sysroot)
 # The webOS SDK uses older glibc headers that do not honor _DEFAULT_SOURCE.
@@ -112,12 +137,13 @@ printf '%s\n' '#include <stdio.h>' '#include <sys/stat.h>' '#include <dirent.h>'
   "${cross}gcc" -D_GNU_SOURCE -std=c99 -Werror -x c -c -o "$work/posix-probe.o" -
 # Link the native startup helper into the executable named by appinfo.json.
 "${cross}gcc" -std=c99 -O2 -Wall -Wextra -Werror -c "$root/src/launcher.c" -o "$work/webos-init.o"
+"${cross}gcc" -std=c99 -O2 -Wall -Wextra -Werror -I"$WEBOS_SDL/include/SDL2" -c "$root/src/webos-controller.c" -o "$work/webos-controller.o"
 # Avoid stale engine objects after platform changes.
 make_flags=(CC="${cross}gcc" CXX="${cross}g++" AR="${cross}ar" RANLIB="${cross}ranlib"
   HOSTCC=gcc HOSTCXX=g++ SDL2CONFIG="bash $root/scripts/sdl2-config" PKGCONFIG=false
   WITHOUT_GTK=1 USE_ASM=0 USE_POLYMOST="$polymost" USE_OPENGL="$gl"
   CPPFLAGS="-D_GNU_SOURCE" CFLAGS="-O2" CXXFLAGS="-O2" HOSTCXXFLAGS="-O2"
-  LDFLAGS="$work/webos-init.o -static-libgcc -static-libstdc++ -Wl,--disable-new-dtags,-rpath,'\$\$ORIGIN/lib' -Wl,-rpath-link,$WEBOS_SDL/lib -Wl,-rpath-link,$sysroot/usr/lib")
+  LDFLAGS="$work/webos-init.o $work/webos-controller.o -static-libgcc -static-libstdc++ -Wl,--disable-new-dtags,-rpath,'\$\$ORIGIN/lib' -Wl,-rpath-link,$WEBOS_SDL/lib -Wl,-rpath-link,$sysroot/usr/lib")
 make -C "$upstream" "${make_flags[@]}" veryclean
 make -C "$upstream" "${make_flags[@]}" -j"$(nproc)" duke3d
 
@@ -165,6 +191,7 @@ done
 cp "$upstream/jfbuild/src/sdlayer2.c" "$src_bundle/jfbuild/src/sdlayer2.c"
 cp "$upstream/jfbuild/src/glbuild_fs.glsl" "$src_bundle/jfbuild/src/glbuild_fs.glsl"
 cp "$root/src/launcher.c" "$src_bundle/webos-init.c"
+cp "$root/src/webos-controller.c" "$src_bundle/webos-controller.c"
 cp "$root/scripts/build.sh" "$src_bundle/webos-build.sh"
 tar -czf "$dist/jfduke3d-source.tar.gz" -C "$src_bundle" .
 (cd "$dist" && sha256sum ./*.ipk > SHA256SUMS)
