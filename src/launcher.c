@@ -90,6 +90,7 @@ int main(int argc, char **argv)
         setenv("LD_LIBRARY_PATH", lib, 1) ||
         env_default("APPID", "com.rf1705.jfduke3d") ||
         env_default("XDG_RUNTIME_DIR", "/tmp/xdg") ||
+        setenv("SDL_WEBOS_ACCESS_POLICY_KEYS_BACK", "true", 1) ||
         env_default("SDL_VIDEODRIVER", "wayland") ||
         env_default("SDL_AUDIODRIVER", "pulseaudio")) {
         perror("setenv");
