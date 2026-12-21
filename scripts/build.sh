@@ -185,7 +185,7 @@ python3 "$root/scripts/translate-menus.py" "$upstream/src/menues.c" "$root/src/w
 # The Run action (LT/autorun) doubles the analog movement, as it does for keys.
 git -C "$upstream" show HEAD:src/player.c | python3 -c '
 import sys
-text = sys.stdin.read()
+text = sys.stdin.read().replace("\r\n", "\n")
 def replace_once(old, new):
     global text
     if text.count(old) != 1:
