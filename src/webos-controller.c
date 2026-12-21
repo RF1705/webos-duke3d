@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -46,6 +47,26 @@ int webos_controller_is_snes(SDL_GameController *pad)
         (name && !strcmp(name, "SNES Controller")) ||
         (mapped && !strcmp(mapped, "Nintendo Switch Online SNES Controller"));
     return snes;
+}
+
+
+static int xbox_name(const char *name)
+{
+    return name && (!strncasecmp(name, "Xbox", 4) ||
+                    !strncasecmp(name, "X-Box", 5) ||
+                    !strncasecmp(name, "Microsoft Xbox", 14) ||
+                    !strncasecmp(name, "Microsoft X-Box", 15));
+}
+
+int webos_controller_is_xbox(SDL_GameController *pad)
+{
+    if (!pad || webos_controller_is_snes(pad)) return 0;
+    SDL_GameControllerType type = SDL_GameControllerGetType(pad);
+    SDL_Joystick *joy = SDL_GameControllerGetJoystick(pad);
+    return type == SDL_CONTROLLER_TYPE_XBOX360 ||
+           type == SDL_CONTROLLER_TYPE_XBOXONE ||
+           xbox_name(SDL_GameControllerName(pad)) ||
+           xbox_name(SDL_JoystickName(joy));
 }
 
 /* Read the Phys address for the exact joystick handler and Nintendo VID/PID.

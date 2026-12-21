@@ -49,6 +49,25 @@ Connect the Bluetooth SNES controller before opening the app. The port includes 
 
 Player 1 LED is requested through the public Luna Bluetooth HID API, only for a matching Nintendo Bluetooth input device. On affected LG MediaTek firmware, the separate Bluetooth HID compatibility fix may still be necessary. LED failure does not block input. Actual controller and LED behavior on a TV remains to be tested.
 
+## Xbox controller
+
+Xbox One / Series and other SDL-recognized Xbox controllers receive a twin-stick gameplay preset. Pair the controller with webOS and connect the desired controller before opening the app (the engine uses the first usable gamepad). The Xbox bindings and axis settings are saved separately in `[Controls Xbox]`; the existing SNES bindings remain in `[Controls]`.
+
+| Control | Action |
+| --- | --- |
+| Left stick | Move and strafe |
+| Right stick | Turn and look up/down |
+| RT / LT | Fire / run |
+| A / B | Jump / crouch (confirm / cancel in menus) |
+| X / Y | Open / quick kick |
+| LB / RB | Previous / next weapon |
+| Left / right stick click | Toggle autorun / center view |
+| D-pad up/down | Use inventory / medkit |
+| D-pad left/right | Select inventory item |
+| View / Menu | Map / menu |
+
+The SDL webOS input layer handles the physical Xbox device mapping; no Nintendo HID LED report is sent to Xbox controllers. Xbox hardware testing is still pending.
+
 ## Menu language
 
 The port reads webOS's UI locale from the public system settings API on first menu use, with SDL's preferred locale as a fallback. German TVs use German generic menu labels; English and other locales use English. To override it, create `language.txt` in the active state directory with `de`, `en` or `auto` on the first line, then restart. The bitmap font does not support umlauts, so German uses ae/oe/ue. Original episode/skill names, game dialogue, data and some specialised menus remain unchanged.

@@ -88,12 +88,15 @@ replace_once("int i, n, maxx, maxy;", "int i, maxx, maxy;")
 replace_once("if (bitspp > 8) flags |= SDL_WINDOW_FULLSCREEN;\n\t\t\telse flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;", "flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;")
 replace_once("} else if ((fullsc&255) && bitspp>8) {\n\t\t\tSDL_DisplayMode mode;\n\t\t\tif (SDL_GetDisplayMode(displays[display].index, validmode[modenum].extra, &mode) == 0) {\n\t\t\t\tif (SDL_SetWindowDisplayMode(sdl_window, &mode) < 0) {\n\t\t\t\t\tbuildprintf(\"Error setting window display mode: %s\\n\", SDL_GetError());\n\t\t\t\t}\n\t\t\t}\n\t\t}", "}")
 # Enable the same Nintendo SNES joystick and LED workaround as SonicWebMania.
-replace_once("static SDL_GameController *controller = NULL;", "static SDL_GameController *controller = NULL;\nextern void webos_controller_hints(void);\nextern void webos_controller_mappings(void);\nextern int webos_controller_is_snes(SDL_GameController *);\nextern void webos_controller_led(SDL_GameController *);\nextern void webos_controller_stop(void);\nint webos_snes_active(void) {\n    int snes = webos_controller_is_snes(controller);\n    if (controller) buildprintf(\"webOS controller profile: %s (%s)\\n\", SDL_GameControllerName(controller), snes ? \"SNES\" : \"standard\");\n    return snes;\n}")
+replace_once("static SDL_GameController *controller = NULL;", "static SDL_GameController *controller = NULL;\nextern void webos_controller_hints(void);\nextern void webos_controller_mappings(void);\nextern int webos_controller_is_snes(SDL_GameController *);\nextern int webos_controller_is_xbox(SDL_GameController *);\nint webos_xbox_active(void) { return webos_controller_is_xbox(controller); }\nextern void webos_controller_led(SDL_GameController *);\nextern void webos_controller_stop(void);\nint webos_snes_active(void) {\n    int snes = webos_controller_is_snes(controller);\n    if (controller) buildprintf(\"webOS controller profile: %s (%s)\\n\", SDL_GameControllerName(controller), snes ? \"SNES\" : (webos_xbox_active() ? \"Xbox\" : \"standard\"));\n    if (webos_xbox_active()) {\n        char *mapping = SDL_GameControllerMapping(controller);\n        if (mapping) { buildprintf(\"webOS Xbox SDL mapping: %s\\n\", mapping); SDL_free(mapping); }\n    }\n    return snes;\n}")
 replace_once("\tbuildkeytranslationtable();", "\twebos_controller_hints();\n\tbuildkeytranslationtable();")
 replace_once("\t\t// Load an available controller mappings file.", "\t\twebos_controller_mappings();\n\t\t// Load an available controller mappings file.")
 replace_once("\t\t\t\tbuildprintf(\"Using controller %s\\n\", SDL_GameControllerName(controller));", "\t\t\t\tbuildprintf(\"Using controller %s\\n\", SDL_GameControllerName(controller));\n\t\t\t\tSDL_GameControllerSetPlayerIndex(controller, 0);\n\t\t\t\twebos_controller_led(controller);")
 replace_once("\tuninitmouse();\n\n\tif (controller)", "\tuninitmouse();\n\twebos_controller_stop();\n\n\tif (controller)")
 replace_once("\tsampletimer();\n\tstartwin_idle(NULL);", "\twebos_controller_led(controller);\n\tsampletimer();\n\tstartwin_idle(NULL);")
+replace_once("\t\t\tcase SDL_CONTROLLERAXISMOTION:\n\t\t\t\tif (appactive) {", "\t\t\tcase SDL_CONTROLLERAXISMOTION:\n\t\t\t\tif (appactive && controller && ev.caxis.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(controller))) {")
+replace_once("\t\t\tcase SDL_CONTROLLERBUTTONUP:\n\t\t\t\tif (appactive) {", "\t\t\tcase SDL_CONTROLLERBUTTONUP:\n\t\t\t\tif (appactive && controller && ev.cbutton.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(controller))) {")
+replace_once("\t\t\t\t\tif (!controller) {\n\t\t\t\t\t\tcontroller = SDL_GameControllerOpen(i);\n\t\t\t\t\t}\n\t\t\t\t}", "\t\t\t\t\tif (!controller) {\n\t\t\t\t\t\tcontroller = SDL_GameControllerOpen(i);\n\t\t\t\t\t}\n\t\t\t\t} else {\n\t\t\t\t\tconst char *name = SDL_JoystickNameForIndex(i);\n\t\t\t\t\tbuildprintf(\"  - %s (no SDL gamepad mapping)\\n\", name ? name : \"Unknown joystick\");\n\t\t\t\t}")
 sys.stdout.write(text)
 ' > "$upstream/jfbuild/src/sdlayer2.c"
 
@@ -126,6 +129,24 @@ replace_once("void CONFIG_SetupJoystick( void )", "static int32 webos_snes_prese
 replace_once("   int32 scale;\n\n   if (scripthandle < 0) return;", "   int32 scale;\n\n   if (scripthandle < 0) { CONFIG_WebOSSNESDefaults(); return; }\n   SCRIPT_GetNumber(scripthandle, \"Controls\", \"WebOSSNESPreset\", &webos_snes_preset);")
 replace_once("   }\n\n/*\n===================\n=\n= CONFIG_ReadSetup", "   CONFIG_WebOSSNESDefaults();\n   if (webos_snes_preset) {\n       buildprintf(\"webOS SNES D-pad: up=%d down=%d left=%d right=%d\\n\",\n                  JoystickFunctions[joybutton_DpadUp][0], JoystickFunctions[joybutton_DpadDown][0],\n                  JoystickFunctions[joybutton_DpadLeft][0], JoystickFunctions[joybutton_DpadRight][0]);\n   }\n   }\n\n/*\n===================\n=\n= CONFIG_ReadSetup")
 replace_once("    SCRIPT_PutNumber( scripthandle, \"Controls\",\"UseJoystick\",UseJoystick,false,false);", "    SCRIPT_PutNumber( scripthandle, \"Controls\",\"UseJoystick\",UseJoystick,false,false);\n    SCRIPT_PutNumber( scripthandle, \"Controls\",\"WebOSSNESPreset\",webos_snes_preset,false,false);")
+replace_once("static int32 webos_snes_preset;", "static const char *webos_joystick_section = \"Controls\";\nextern int webos_xbox_active(void);\n\nstatic void CONFIG_WebOSXboxDefaults(void)\n{\n    int i;\n    CONFIG_SetJoystickDefaults(CONFIG_DEFAULTS_MODERN);\n    JoystickFunctions[joybutton_Y][0] = CONFIG_FunctionNameToNum(\"Quick_Kick\");\n    JoystickFunctions[joybutton_LeftStick][0] = CONFIG_FunctionNameToNum(\"AutoRun\");\n    JoystickFunctions[joybutton_RightStick][0] = CONFIG_FunctionNameToNum(\"Center_View\");\n    for (i=0; i<MAXJOYBUTTONS; ++i)\n        CONTROL_MapButton(JoystickFunctions[i][0], i, FALSE, controldevice_joystick);\n    JoystickDigitalFunctions[4][1] = CONFIG_FunctionNameToNum(\"Run\");\n    CONTROL_MapDigitalAxis(4, JoystickDigitalFunctions[4][1], 1, controldevice_joystick);\n    for (i=0; i<4; ++i) {\n        JoystickAnalogueDead[i] = 4096;\n        CONTROL_SetJoyAxisDead(i, JoystickAnalogueDead[i]);\n    }\n    UseJoystick = 1;\n    buildprintf(\"webOS Xbox: twin-stick profile active\\n\");\n}\n\nstatic int32 webos_snes_preset;")
+replace_once("   if (scripthandle < 0) { CONFIG_WebOSSNESDefaults(); return; }\n   SCRIPT_GetNumber(scripthandle, \"Controls\", \"WebOSSNESPreset\", &webos_snes_preset);", "   if (webos_xbox_active()) {\n       webos_joystick_section = \"Controls Xbox\";\n       CONFIG_WebOSXboxDefaults();\n   }\n   if (scripthandle < 0) { CONFIG_WebOSSNESDefaults(); return; }\n   SCRIPT_GetNumber(scripthandle, \"Controls\", \"WebOSSNESPreset\", &webos_snes_preset);\n   if (webos_xbox_active())\n       SCRIPT_GetNumber(scripthandle, webos_joystick_section, \"UseJoystick\", &UseJoystick);")
+# Keep each joystick's bindings in its own section. Preserve the existing
+# Controls section for SNES and other controllers, including the SNES marker.
+start = text.index("void CONFIG_SetupJoystick( void )")
+end = text.index("= CONFIG_ReadSetup", start)
+part = text[start:end]
+part = part.replace('scripthandle,"Controls", str', 'scripthandle,webos_joystick_section, str')
+part = part.replace('scripthandle, "Controls", str', 'scripthandle, webos_joystick_section, str')
+text = text[:start] + part + text[end:]
+start = text.index('    for (dummy=0;dummy<MAXJOYBUTTONS;dummy++)')
+end = text.index('    SCRIPT_PutString( scripthandle, "Comm Setup","PlayerName"', start)
+part = text[start:end]
+part = part.replace('scripthandle,"Controls", buf', 'scripthandle,webos_joystick_section, buf')
+part = part.replace('scripthandle, "Controls", buf', 'scripthandle, webos_joystick_section, buf')
+text = text[:start] + part + text[end:]
+replace_once("    SCRIPT_PutNumber( scripthandle, \"Controls\",\"UseJoystick\",UseJoystick,false,false);", "    SCRIPT_PutNumber( scripthandle, webos_joystick_section,\"UseJoystick\",UseJoystick,false,false);")
+replace_once("   if (webos_snes_preset) {\n       buildprintf(\"webOS SNES D-pad:", "   if (webos_snes_active() && webos_snes_preset) {\n       buildprintf(\"webOS SNES D-pad:")
 p.write_text(text)
 PY
 
