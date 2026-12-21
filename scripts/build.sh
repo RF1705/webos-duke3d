@@ -38,6 +38,21 @@ fi
 git -C "$upstream" checkout --detach "$source_rev"
 git -C "$upstream" submodule update --init --recursive
 
+# SDL-webOS 2.30 exposes the LG Back key as SDL_SCANCODE_WEBOS_BACK (482).
+# Translate both key-down and key-up at JFBuild's input boundary; keep the
+# existing Escape menu handling and ordinary keyboard mappings unchanged.
+git -C "$upstream/jfbuild" show HEAD:src/sdlayer2.c | python3 -c '
+import sys
+text = sys.stdin.read()
+anchor = "\t\t\t\tcode = keytranslation[ev.key.keysym.scancode].normal;"
+replacement = ("\t\t\t\t/* webOS Magic Remote Back is the normal Escape key. */\n"
+               "\t\t\t\tif (ev.key.keysym.scancode == SDL_SCANCODE_WEBOS_BACK)\n"
+               "\t\t\t\t\tev.key.keysym.scancode = SDL_SCANCODE_ESCAPE;\n" + anchor)
+if text.count(anchor) != 1:
+    sys.exit("JFBuild Back key patch anchor not found exactly once")
+sys.stdout.write(text.replace(anchor, replacement, 1))
+' > "$upstream/jfbuild/src/sdlayer2.c"
+
 # Change only the upstream first-run display defaults, not saved settings.
 # Generate from the pinned revision each time so switching renderer is safe.
 git -C "$upstream" show HEAD:src/config.c | sed \
@@ -103,5 +118,7 @@ for component in jfbuild jfmact jfaudiolib; do
     mkdir -p "$src_bundle/$component"
     git -C "$upstream/$component" archive HEAD | tar -xf - -C "$src_bundle/$component"
 done
+# Include the modified webOS platform input layer in the corresponding source.
+cp "$upstream/jfbuild/src/sdlayer2.c" "$src_bundle/jfbuild/src/sdlayer2.c"
 tar -czf "$dist/jfduke3d-source.tar.gz" -C "$src_bundle" .
 (cd "$dist" && sha256sum ./*.ipk > SHA256SUMS)
