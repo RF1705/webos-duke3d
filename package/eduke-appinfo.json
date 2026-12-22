@@ -1,0 +1,13 @@
+{
+  "id": "com.rf1705.eduke32",
+  "version": "0.0.1",
+  "vendor": "RF1705",
+  "type": "native",
+  "main": "eduke32",
+  "title": "EDuke32 (Experimental)",
+  "icon": "icon.png",
+  "requiredMemory": 256,
+  "requiredACG": [],
+  "useAllKeyboardKeys": true,
+  "disableBackHistoryAPI": true
+}
