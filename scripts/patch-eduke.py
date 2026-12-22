@@ -84,3 +84,22 @@ for old, new in [
         raise SystemExit("EDuke32 makefile patch anchor mismatch: " + old[:100])
     text = text.replace(old, new, 1)
 p.write_text(text)
+
+# Mobile ImGui selects ES2 but directly references GL symbols. Use the same
+# GLAD dispatch table initialized by the engine's GL4ES loader instead.
+p = root / "source/imgui/src/imgui_impl_opengl3.cpp"
+text = p.read_text()
+for old, new in [
+  [
+    "// GL includes\n#if defined(IMGUI_IMPL_OPENGL_ES2)",
+    "// GL includes\n#if defined(USE_GLES2) && defined(IMGUI_IMPL_OPENGL_ES2)\n// webOS: share the engine's initialized GLAD/GL4ES dispatch table.\n// Keep the ES2 render path, not the native GLES driver's direct symbols.\n#include \"glad/glad.h\"\n#undef GL_UNPACK_ROW_LENGTH\n#undef GL_CLIP_ORIGIN\n#elif defined(IMGUI_IMPL_OPENGL_ES2)"
+  ],
+  [
+    "    bd->GlProfileIsES2 = true;\n    IM_UNUSED(gl_version_str);",
+    "    bd->GlProfileIsES2 = true;\n    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &bd->MaxTextureSize);\n    IM_UNUSED(gl_version_str);"
+  ]
+]:
+    if text.count(old) != 1:
+        raise SystemExit("EDuke32 ImGui patch anchor mismatch: " + old[:100])
+    text = text.replace(old, new, 1)
+p.write_text(text)
