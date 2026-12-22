@@ -64,3 +64,23 @@ for old, new in [("ud.setup.xdim = 1024;", "ud.setup.xdim = 1920;"),
         raise SystemExit("Unexpected first-run config: " + old)
     text = text.replace(old, new, 1)
 p.write_text(text)
+
+# Mobile Polymost embeds both shaders directly in polymost.cpp; do not
+# generate another pair of definitions via the desktop makefile.
+# Linux also links FLAC unconditionally upstream even with HAVE_FLAC=0.
+p = root / "GNUmakefile"
+text = p.read_text()
+for old, new in [
+  [
+    "    $(call getfiltered,engine,*.cpp) \\\n    polymost1Frag.glsl \\\n    polymost1Vert.glsl \\\n",
+    "    $(call getfiltered,engine,*.cpp)\n"
+  ],
+  [
+    "ifeq ($(SUBPLATFORM),LINUX)\n    LIBS += -lFLAC -lasound\nendif",
+    "ifeq ($(SUBPLATFORM),LINUX)\n    ifneq (0,$(HAVE_FLAC))\n        LIBS += -lFLAC\n    endif\n    LIBS += -lasound\nendif"
+  ]
+]:
+    if text.count(old) != 1:
+        raise SystemExit("EDuke32 makefile patch anchor mismatch: " + old[:100])
+    text = text.replace(old, new, 1)
+p.write_text(text)
