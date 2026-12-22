@@ -103,3 +103,45 @@ for old, new in [
         raise SystemExit("EDuke32 ImGui patch anchor mismatch: " + old[:100])
     text = text.replace(old, new, 1)
 p.write_text(text)
+
+# Lightweight timings and a stall watchdog, without changing resolution or GL settings.
+p = root / "source/build/src/sdlayer.cpp"
+text = p.read_text()
+for old, new in [
+  [
+    "void videoShowFrame(int32_t w)\n{",
+    "// webOS runtime profiling: keep 1080p and rendering behaviour unchanged.\n// Main thread writes counters; watchdog only reads atomic phase markers.\nenum WebosPhase { WP_BETWEEN, WP_PRESENT, WP_EVENTS, WP_IMGUI, WP_FINISH, WP_SWAP, WP_RESET };\nstatic const char *const webos_phase_names[] = {\n    \"between frames\", \"present\", \"events\", \"ImGui\", \"glFinish\", \"SDL_GL_SwapWindow\", \"renderer reset\"\n};\nstatic SDL_atomic_t webos_phase, webos_phase_since, webos_last_frame, webos_profile_stop;\nstatic uint64_t webos_swap_ticks, webos_finish_ticks, webos_event_ticks, webos_present_ticks;\nstatic uint64_t webos_swap_max, webos_frame_max, webos_last_present, webos_sample_start;\nstatic unsigned webos_frames;\nstatic bool webos_profile_started;\n\nstatic int webos_profile_watchdog(void *)\n{\n    while (!SDL_AtomicGet(&webos_profile_stop))\n    {\n        SDL_Delay(2000);\n        if (SDL_AtomicGet(&webos_profile_stop)) break;\n        const Uint32 now = SDL_GetTicks();\n        const Uint32 age = now - (Uint32)SDL_AtomicGet(&webos_last_frame);\n        const int phase = SDL_AtomicGet(&webos_phase);\n        if (age >= 2500 && phase >= WP_BETWEEN && phase <= WP_RESET)\n            fprintf(stderr, \"[webOS perf] no completed frame for %u ms; phase=%s (%u ms)\\n\",\n                    (unsigned)age, webos_phase_names[phase],\n                    (unsigned)(now - (Uint32)SDL_AtomicGet(&webos_phase_since)));\n    }\n    return 0;\n}\nstatic void webos_profile_start()\n{\n    if (webos_profile_started) return;\n    webos_profile_started = true;\n    SDL_AtomicSet(&webos_last_frame, (int)SDL_GetTicks());\n    SDL_AtomicSet(&webos_phase_since, (int)SDL_GetTicks());\n    webos_sample_start = SDL_GetPerformanceCounter();\n    webos_event_ticks = 0;\n    atexit([] { SDL_AtomicSet(&webos_profile_stop, 1); });\n    SDL_Thread *thread = SDL_CreateThread(webos_profile_watchdog, \"eduke-perf\", nullptr);\n    if (thread) SDL_DetachThread(thread);\n}\nstruct WebosPhaseScope\n{\n    const int old;\n    const uint64_t start;\n    uint64_t *const total;\n    uint64_t *const maximum;\n    WebosPhaseScope(WebosPhase phase, uint64_t *sum = nullptr, uint64_t *max = nullptr)\n        : old(SDL_AtomicGet(&webos_phase)), start(SDL_GetPerformanceCounter()), total(sum), maximum(max)\n    {\n        SDL_AtomicSet(&webos_phase_since, (int)SDL_GetTicks());\n        SDL_AtomicSet(&webos_phase, phase);\n    }\n    ~WebosPhaseScope()\n    {\n        const uint64_t elapsed = SDL_GetPerformanceCounter() - start;\n        if (total) *total += elapsed;\n        if (maximum && elapsed > *maximum) *maximum = elapsed;\n        SDL_AtomicSet(&webos_phase_since, (int)SDL_GetTicks());\n        SDL_AtomicSet(&webos_phase, old);\n    }\n};\nstatic void webos_frame_done(uint64_t begin, int actual_vsync, int finish)\n{\n    const uint64_t now = SDL_GetPerformanceCounter();\n    const uint64_t freq = SDL_GetPerformanceFrequency();\n    webos_present_ticks += now - begin;\n    if (webos_last_present && now - webos_last_present > webos_frame_max)\n        webos_frame_max = now - webos_last_present;\n    webos_last_present = now;\n    SDL_AtomicSet(&webos_last_frame, (int)SDL_GetTicks());\n    ++webos_frames;\n    const uint64_t window = now - webos_sample_start;\n    if (window < freq * 2 || !webos_frames) return;\n    const double ms = 1000.0 / (double)freq;\n    const double average = ms / webos_frames;\n    fprintf(stderr, \"[webOS perf] fps=%.1f frame_max=%.1fms present=%.1fms swap=%.1fms swap_max=%.1fms finish=%.1fms events=%.1fms vsync=%d glfinish=%d\\n\",\n            (double)webos_frames * freq / window, webos_frame_max * ms,\n            webos_present_ticks * average, webos_swap_ticks * average,\n            webos_swap_max * ms, webos_finish_ticks * average, webos_event_ticks * average,\n            actual_vsync, finish);\n    webos_sample_start = now;\n    webos_frames = 0;\n    webos_present_ticks = webos_swap_ticks = webos_finish_ticks = webos_event_ticks = 0;\n    webos_swap_max = webos_frame_max = 0;\n}\n\nvoid videoShowFrame(int32_t w)\n{"
+  ],
+  [
+    "    if (!nogl)\n    {\n        if (bpp > 8)\n        {\n            if (palfadedelta)",
+    "    if (!nogl)\n    {\n        webos_profile_start();\n        const uint64_t webos_present_begin = SDL_GetPerformanceCounter();\n        WebosPhaseScope webos_present(WP_PRESENT);\n        if (bpp > 8)\n        {\n            if (palfadedelta)"
+  ],
+  [
+    "            ImGui::Render();\n            ImGui_ImplOpenGL3_RenderDrawData",
+    "            WebosPhaseScope webos_imgui(WP_IMGUI);\n            ImGui::Render();\n            ImGui_ImplOpenGL3_RenderDrawData"
+  ],
+  [
+    "            MICROPROFILE_SCOPEI(\"Engine\", \"glFinish\", MP_GREEN);\n            glFinish();",
+    "            MICROPROFILE_SCOPEI(\"Engine\", \"glFinish\", MP_GREEN);\n            WebosPhaseScope webos_finish(WP_FINISH, &webos_finish_ticks);\n            glFinish();"
+  ],
+  [
+    "            SDL_GL_SwapWindow(sdl_window);",
+    "            WebosPhaseScope webos_swap(WP_SWAP, &webos_swap_ticks, &webos_swap_max);\n            SDL_GL_SwapWindow(sdl_window);"
+  ],
+  [
+    "            MICROPROFILE_SCOPEI(\"Engine\", \"glFinish2\", MP_GREEN4);\n            glFinish();",
+    "            MICROPROFILE_SCOPEI(\"Engine\", \"glFinish2\", MP_GREEN4);\n            WebosPhaseScope webos_finish(WP_FINISH, &webos_finish_ticks);\n            glFinish();"
+  ],
+  [
+    "        if (w != -1)\n        {\n            if (bpp > 8)\n                polymost_resetState();\n            else\n                glsurface_refresh();\n        }\n\n        return;",
+    "        if (w != -1)\n        {\n            WebosPhaseScope webos_reset(WP_RESET);\n            if (bpp > 8)\n                polymost_resetState();\n            else\n                glsurface_refresh();\n        }\n        webos_frame_done(webos_present_begin, vsync_renderlayer, r_glfinish);\n\n        return;"
+  ],
+  [
+    "int32_t handleevents(void)\n{\n    int32_t rv;",
+    "int32_t handleevents(void)\n{\n    WebosPhaseScope webos_events(WP_EVENTS, &webos_event_ticks);\n    int32_t rv;"
+  ]
+]:
+    if text.count(old) != 1:
+        raise SystemExit("EDuke32 profiling patch anchor mismatch: " + old[:100])
+    text = text.replace(old, new, 1)
+p.write_text(text)
