@@ -78,6 +78,12 @@ for path in "$stage/eduke32" "$stage/lib/"*; do
     "$cross"readelf -d "$path"
 done >> "$dist/elf.txt"
 grep -Fq '$ORIGIN/lib' "$dist/elf.txt"
+mkdir -p "$dist/symbols"
+for image in "$stage/eduke32" "$stage/lib/libGL4ES.so"; do
+    name=$(basename "$image")
+    "$cross"nm -n -C "$image" > "$dist/symbols/$name.nm"
+    "$cross"readelf -lW "$image" > "$dist/symbols/$name.segments"
+done
 "$cross"strip "$stage/eduke32" "$stage/lib/libGL4ES.so"
 ares-package --no-minify --outdir "$dist" "$stage"
 
@@ -95,5 +101,6 @@ cp "$upstream/source/build/include/webos_perf.h" "$bundle/eduke32/source/build/i
 git -C "$gl4es" archive HEAD | tar -xf - -C "$bundle/gl4es"
 cp "$gl4es/src/glx/hardext.c" "$bundle/gl4es/src/glx/"
 git -C "$root" archive HEAD | tar -xf - -C "$bundle/port"
+cp -a "$dist/symbols" "$bundle/symbols"
 tar -czf "$dist/eduke32-source.tar.gz" -C "$bundle" .
 (cd "$dist" && sha256sum ./*.ipk eduke32-source.tar.gz > SHA256SUMS)

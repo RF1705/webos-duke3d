@@ -231,3 +231,25 @@ for old, new in [
         raise SystemExit("EDuke32 detailed profile SDL anchor mismatch: " + old[:100])
     text = text.replace(old, new, 1)
 p.write_text(text)
+
+# Capture interrupted ARM PC/LR without an on-device debugger or perf.
+p = root / "source/build/src/sdlayer.cpp"
+text = p.read_text()
+for old, new in [
+  [
+    "static int webos_profile_watchdog(void *)\n{",
+    "// Sample the ARM main thread only on a stall. The signal handler merely copies\n// registers; symbol and mapping lookup runs in the watchdog, not the handler.\n#include <pthread.h>\n#include <ucontext.h>\nstatic pthread_t webos_main_thread;\nstatic bool webos_sample_enabled;\nstatic uint32_t webos_sample_pc, webos_sample_lr, webos_sample_ready;\nstatic void webos_sample_signal(int, siginfo_t *, void *context)\n{\n    const ucontext_t *uc = static_cast<const ucontext_t *>(context);\n    __atomic_store_n(&webos_sample_pc, (uint32_t)uc->uc_mcontext.arm_pc, __ATOMIC_RELAXED);\n    __atomic_store_n(&webos_sample_lr, (uint32_t)uc->uc_mcontext.arm_lr, __ATOMIC_RELAXED);\n    __atomic_store_n(&webos_sample_ready, 1u, __ATOMIC_RELEASE);\n}\nstatic void webos_sample_setup()\n{\n    webos_main_thread = pthread_self();\n    struct sigaction action = {};\n    action.sa_sigaction = webos_sample_signal;\n    action.sa_flags = SA_SIGINFO | SA_RESTART;\n    sigemptyset(&action.sa_mask);\n    if (sigaction(SIGUSR2, &action, nullptr) == 0) {\n        sigset_t signals;\n        sigemptyset(&signals);\n        sigaddset(&signals, SIGUSR2);\n        webos_sample_enabled = pthread_sigmask(SIG_UNBLOCK, &signals, nullptr) == 0;\n    }\n}\nstatic void webos_sample_address(const char *reg, uint32_t address)\n{\n    const uintptr_t pc = (uintptr_t)(address & ~1u);\n    // /proc/self/maps also works for stripped executables and does not require\n    // acquiring the dynamic loader lock from a stalled process.\n    FILE *maps = fopen(\"/proc/self/maps\", \"r\");\n    char line[1024];\n    if (maps) {\n        while (fgets(line, sizeof(line), maps)) {\n            unsigned long start, end, offset;\n            if (sscanf(line, \"%lx-%lx %*4s %lx\", &start, &end, &offset) == 3 &&\n                pc >= start && pc < end) {\n                fprintf(stderr, \"[webOS sample] %s=0x%08x file_offset=0x%lx map=%s\",\n                        reg, (unsigned)address, (unsigned long)(pc - start + offset), line);\n                fclose(maps);\n                return;\n            }\n        }\n        fclose(maps);\n    }\n    fprintf(stderr, \"[webOS sample] %s=0x%08x mapping unavailable\\n\", reg, (unsigned)address);\n}\nstatic void webos_sample_stall()\n{\n    if (!webos_sample_enabled) return;\n    __atomic_store_n(&webos_sample_ready, 0u, __ATOMIC_RELEASE);\n    if (pthread_kill(webos_main_thread, SIGUSR2) != 0) return;\n    for (int i = 0; i < 10 && !__atomic_load_n(&webos_sample_ready, __ATOMIC_ACQUIRE); ++i)\n        SDL_Delay(5);\n    if (__atomic_load_n(&webos_sample_ready, __ATOMIC_ACQUIRE)) {\n        webos_sample_address(\"pc\", __atomic_load_n(&webos_sample_pc, __ATOMIC_RELAXED));\n        webos_sample_address(\"lr\", __atomic_load_n(&webos_sample_lr, __ATOMIC_RELAXED));\n    } else {\n        fprintf(stderr, \"[webOS sample] main thread did not respond to sample signal\\n\");\n    }\n}\n\nstatic int webos_profile_watchdog(void *)\n{"
+  ],
+  [
+    "        if (age >= 2500 && phase >= WP_BETWEEN && phase <= WP_SOUND)\n            fprintf(stderr, \"[webOS perf] no completed frame for %u ms; phase=%s (%u ms)\\n\",\n                    (unsigned)age, webos_phase_names[phase],\n                    (unsigned)(now - (Uint32)SDL_AtomicGet(&webos_phase_since)));",
+    "        if (age >= 2500 && phase >= WP_BETWEEN && phase <= WP_SOUND) {\n            fprintf(stderr, \"[webOS perf] no completed frame for %u ms; phase=%s (%u ms)\\n\",\n                    (unsigned)age, webos_phase_names[phase],\n                    (unsigned)(now - (Uint32)SDL_AtomicGet(&webos_phase_since)));\n            webos_sample_stall();\n        }"
+  ],
+  [
+    "    SDL_Thread *thread = SDL_CreateThread(webos_profile_watchdog, \"eduke-perf\", nullptr);",
+    "    webos_sample_setup();\n    SDL_Thread *thread = SDL_CreateThread(webos_profile_watchdog, \"eduke-perf\", nullptr);"
+  ]
+]:
+    if text.count(old) != 1:
+        raise SystemExit("EDuke32 sample patch anchor mismatch: " + old[:100])
+    text = text.replace(old, new, 1)
+p.write_text(text)
