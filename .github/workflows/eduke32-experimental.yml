@@ -26,7 +26,7 @@ jobs:
       - name: Check port scripts
         run: |
           bash -n scripts/build-eduke.sh
-          python3 -m py_compile scripts/patch-eduke.py
+          python3 -m py_compile scripts/patch-eduke.py scripts/patch-gl4es.py
           gcc -std=c99 -Wall -Wextra -Werror -c src/eduke-launcher.c -o /tmp/eduke-launcher.o
       - name: Cross-compile and package
         run: bash scripts/build-eduke.sh

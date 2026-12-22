@@ -36,6 +36,7 @@ for pair in "emileb/eduke32_mobile:$upstream:$source_rev" "ptitSeb/gl4es:$gl4es:
     git -C "$path" submodule update --init --recursive
 done
 python3 "$root/scripts/patch-eduke.py" "$upstream"
+python3 "$root/scripts/patch-gl4es.py" "$gl4es"
 cross="$sdk/bin/arm-webos-linux-gnueabi-"
 sysroot=$("$(printf '%sgcc' "$cross")" -print-sysroot)
 cmake -S "$gl4es" -B "$work/gl4es-build" \
@@ -90,6 +91,7 @@ cp "$upstream/source/imgui/src/imgui_impl_opengl3.cpp" "$bundle/eduke32/source/i
 cp "$upstream/source/build/src/sdlayer.cpp" "$bundle/eduke32/source/build/src/"
 cp "$upstream/source/duke3d/src/config.cpp" "$bundle/eduke32/source/duke3d/src/"
 git -C "$gl4es" archive HEAD | tar -xf - -C "$bundle/gl4es"
+cp "$gl4es/src/glx/hardext.c" "$bundle/gl4es/src/glx/"
 git -C "$root" archive HEAD | tar -xf - -C "$bundle/port"
 tar -czf "$dist/eduke32-source.tar.gz" -C "$bundle" .
 (cd "$dist" && sha256sum ./*.ipk eduke32-source.tar.gz > SHA256SUMS)
