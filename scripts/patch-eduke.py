@@ -145,3 +145,89 @@ for old, new in [
         raise SystemExit("EDuke32 profiling patch anchor mismatch: " + old[:100])
     text = text.replace(old, new, 1)
 p.write_text(text)
+
+# Break down frame time outside SDL present. Draw counts are nested within rooms/HUD.
+(root / "source/build/include/webos_perf.h").write_text("#pragma once\n#include <stdint.h>\nenum WebosDetail { WD_ROOMS, WD_HUD, WD_MOVE, WD_BACKGROUND, WD_SOUND, WD_DRAW, WD_COUNT };\nuint64_t webos_detail_begin(int bucket);\nvoid webos_detail_end(int bucket, uint64_t start);\nstruct WebosDetailScope\n{\n    const int bucket;\n    const uint64_t start;\n    explicit WebosDetailScope(int b) : bucket(b), start(webos_detail_begin(b)) {}\n    ~WebosDetailScope() { webos_detail_end(bucket, start); }\n};\n")
+for filename, rules in [
+  [
+    "source/duke3d/src/game.cpp",
+    [
+      [
+        "void G_DrawRooms(int32_t playerNum, int32_t smoothRatio)\n{",
+        "void G_DrawRooms(int32_t playerNum, int32_t smoothRatio)\n{\n    WebosDetailScope webos_rooms(WD_ROOMS);"
+      ],
+      [
+        "int G_DoMoveThings(void)\n{",
+        "int G_DoMoveThings(void)\n{\n    WebosDetailScope webos_move(WD_MOVE);"
+      ],
+      [
+        "    G_DrawRooms(screenpeek, smoothratio);\n\n    if (videoGetRenderMode() >= REND_POLYMOST)\n        G_DrawBackground();",
+        "    G_DrawRooms(screenpeek, smoothratio);\n\n    if (videoGetRenderMode() >= REND_POLYMOST) {\n        WebosDetailScope webos_background(WD_BACKGROUND);\n        G_DrawBackground();\n    }"
+      ]
+    ]
+  ],
+  [
+    "source/duke3d/src/screens.cpp",
+    [
+      [
+        "void G_DisplayRest(int32_t smoothratio)\n{",
+        "void G_DisplayRest(int32_t smoothratio)\n{\n    WebosDetailScope webos_hud(WD_HUD);"
+      ]
+    ]
+  ],
+  [
+    "source/duke3d/src/sounds.cpp",
+    [
+      [
+        "void S_Update(void)\n{",
+        "void S_Update(void)\n{\n    WebosDetailScope webos_sound(WD_SOUND);"
+      ]
+    ]
+  ],
+  [
+    "source/build/src/polymost.cpp",
+    [
+      [
+        "void polymost_finishBufferedDrawing(int mode)\n{",
+        "void polymost_finishBufferedDrawing(int mode)\n{\n    WebosDetailScope webos_draw(WD_DRAW);"
+      ]
+    ]
+  ]
+]:
+    p = root / filename
+    text = p.read_text()
+    # Header is independent of engine types and may be included before upstream headers.
+    text = '#include "webos_perf.h"\n' + text
+    for old, new in rules:
+        if text.count(old) != 1:
+            raise SystemExit("EDuke32 detailed profile anchor mismatch: " + old[:100])
+        text = text.replace(old, new, 1)
+    p.write_text(text)
+p = root / "source/build/src/sdlayer.cpp"
+text = p.read_text()
+for old, new in [
+  [
+    "enum WebosPhase { WP_BETWEEN, WP_PRESENT, WP_EVENTS, WP_IMGUI, WP_FINISH, WP_SWAP, WP_RESET };",
+    "#include \"webos_perf.h\"\nenum WebosPhase { WP_BETWEEN, WP_PRESENT, WP_EVENTS, WP_IMGUI, WP_FINISH, WP_SWAP, WP_RESET, WP_ROOMS, WP_HUD, WP_MOVE, WP_BACKGROUND, WP_SOUND };"
+  ],
+  [
+    "\"between frames\", \"present\", \"events\", \"ImGui\", \"glFinish\", \"SDL_GL_SwapWindow\", \"renderer reset\"",
+    "\"between frames\", \"present\", \"events\", \"ImGui\", \"glFinish\", \"SDL_GL_SwapWindow\", \"renderer reset\", \"rooms\", \"HUD/menu\", \"game logic\", \"background\", \"sound update\""
+  ],
+  [
+    "phase <= WP_RESET",
+    "phase <= WP_SOUND"
+  ],
+  [
+    "static bool webos_profile_started;\n",
+    "static bool webos_profile_started;\nstatic uint64_t webos_detail_ticks[WD_COUNT], webos_detail_max[WD_COUNT];\nstatic unsigned webos_detail_count[WD_COUNT];\nuint64_t webos_detail_begin(int bucket)\n{\n    if (!webos_profile_started) return 0;\n    if (bucket != WD_DRAW) {\n        SDL_AtomicSet(&webos_phase_since, (int)SDL_GetTicks());\n        SDL_AtomicSet(&webos_phase, WP_ROOMS + bucket);\n    }\n    return SDL_GetPerformanceCounter();\n}\nvoid webos_detail_end(int bucket, uint64_t start)\n{\n    if (!start) return;\n    const uint64_t elapsed = SDL_GetPerformanceCounter() - start;\n    webos_detail_ticks[bucket] += elapsed;\n    if (elapsed > webos_detail_max[bucket]) webos_detail_max[bucket] = elapsed;\n    ++webos_detail_count[bucket];\n    if (bucket != WD_DRAW) {\n        SDL_AtomicSet(&webos_phase_since, (int)SDL_GetTicks());\n        SDL_AtomicSet(&webos_phase, WP_BETWEEN);\n    }\n}\n"
+  ],
+  [
+    "    webos_sample_start = now;\n    webos_frames = 0;",
+    "    fprintf(stderr, \"[webOS detail] rooms=%.1fms hud=%.1fms move=%.1fms background=%.1fms sound=%.1fms poly_draw=%.1fms draw_max=%.1fms draws/frame=%.1f\\n\",\n            webos_detail_ticks[WD_ROOMS] * average, webos_detail_ticks[WD_HUD] * average,\n            webos_detail_ticks[WD_MOVE] * average, webos_detail_ticks[WD_BACKGROUND] * average,\n            webos_detail_ticks[WD_SOUND] * average, webos_detail_ticks[WD_DRAW] * average,\n            webos_detail_max[WD_DRAW] * ms, (double)webos_detail_count[WD_DRAW] / webos_frames);\n    for (int i = 0; i < WD_COUNT; ++i) {\n        webos_detail_ticks[i] = webos_detail_max[i] = 0;\n        webos_detail_count[i] = 0;\n    }\n    webos_sample_start = now;\n    webos_frames = 0;"
+  ]
+]:
+    if text.count(old) != 1:
+        raise SystemExit("EDuke32 detailed profile SDL anchor mismatch: " + old[:100])
+    text = text.replace(old, new, 1)
+p.write_text(text)
