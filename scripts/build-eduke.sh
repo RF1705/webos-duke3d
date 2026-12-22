@@ -48,7 +48,7 @@ cmake --build "$work/gl4es-build" -j "$(nproc)"
 "$cross"gcc -std=c99 -O2 -Wall -Wextra -Werror -c "$root/src/eduke-launcher.c" -o "$work/eduke-init.o"
 "$cross"gcc -std=c99 -O2 -Wall -Wextra -Werror -I"$WEBOS_SDL/include/SDL2" -c "$root/src/webos-controller.c" -o "$work/eduke-controller.o"
 make -C "$upstream" -j"$(nproc)" eduke32 \
-    CC="$cross"gcc CXX="$cross"g++ AR="$cross"ar RANLIB="$cross"ranlib STRIP="$cross"strip \
+    CC="$cross"gcc CXX="$cross"g++ AR="$cross"ar RANLIB="$cross"ranlib STRIP= \
     PLATFORM=LINUX ARCH=armv7l NOASM=1 POLYMER=0 USE_OPENGL=1 \
     HAVE_GTK2=0 STARTUP_WINDOW=0 HAVE_FLAC=0 HAVE_VORBIS=0 HAVE_XMP=0 USE_LIBVPX=0 USE_MIMALLOC=0 \
     LTO=0 OPTLEVEL=2 OPTOPT= SDLCONFIG="bash $root/scripts/sdl2-config" PKG_CONFIG=false \
@@ -82,6 +82,7 @@ mkdir -p "$dist/symbols"
 for image in "$stage/eduke32" "$stage/lib/libGL4ES.so"; do
     name=$(basename "$image")
     "$cross"nm -n -C "$image" > "$dist/symbols/$name.nm"
+    test -s "$dist/symbols/$name.nm"
     "$cross"readelf -lW "$image" > "$dist/symbols/$name.segments"
 done
 "$cross"strip "$stage/eduke32" "$stage/lib/libGL4ES.so"
@@ -94,7 +95,8 @@ mkdir -p "$bundle/eduke32" "$bundle/gl4es" "$bundle/port"
 git -C "$upstream" archive HEAD | tar -xf - -C "$bundle/eduke32"
 cp "$upstream/GNUmakefile" "$bundle/eduke32/"
 cp "$upstream/source/imgui/src/imgui_impl_opengl3.cpp" "$bundle/eduke32/source/imgui/src/"
-cp "$upstream/source/build/src/sdlayer.cpp" "$bundle/eduke32/source/build/src/"
+cp "$upstream/source/build/src/"{sdlayer,baselayer}.cpp "$bundle/eduke32/source/build/src/"
+cp "$upstream/source/build/include/baselayer.h" "$bundle/eduke32/source/build/include/"
 cp "$upstream/source/duke3d/src/"{config,game,screens,sounds}.cpp "$bundle/eduke32/source/duke3d/src/"
 cp "$upstream/source/build/src/polymost.cpp" "$bundle/eduke32/source/build/src/"
 cp "$upstream/source/build/include/webos_perf.h" "$bundle/eduke32/source/build/include/"

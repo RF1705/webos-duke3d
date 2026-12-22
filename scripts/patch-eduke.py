@@ -253,3 +253,32 @@ for old, new in [
         raise SystemExit("EDuke32 sample patch anchor mismatch: " + old[:100])
     text = text.replace(old, new, 1)
 p.write_text(text)
+
+# Guard the frame limiter against zero intervals, clock rollback and large gaps.
+for path, old, new in [
+  [
+    "source/build/src/baselayer.cpp",
+    "    if (g_frameDelay != lastDelay)\n        lastFrameTicks = timerGetNanoTicks(), lastDelay = g_frameDelay;\n\n    uint64_t frameTicks = timerGetNanoTicks();\n\n    if (frameTicks - lastFrameTicks >= g_frameDelay)\n    {\n        do\n            lastFrameTicks += g_frameDelay;\n        while (frameTicks - lastFrameTicks >= g_frameDelay);\n\n        return true;\n    }",
+    "    const uint64_t frameTicks = timerGetNanoTicks();\n\n    // A zero tick interval cannot make progress in the old catch-up loop.\n    // Permit rendering while the timer is unavailable.\n    static bool warnedZeroDelay;\n    if (g_frameDelay == 0)\n    {\n        if (!warnedZeroDelay)\n            fprintf(stderr, \"[webOS timing] zero frame interval: fps=%d refresh=%.2f tickrate=%llu\\n\",\n                    r_maxfps, refreshfreq, (unsigned long long)timerGetNanoTickRate());\n        warnedZeroDelay = true;\n        lastFrameTicks = frameTicks;\n        lastDelay = 0;\n        return true;\n    }\n    warnedZeroDelay = false;\n\n    if (g_frameDelay != lastDelay)\n    {\n        lastFrameTicks = frameTicks;\n        lastDelay = g_frameDelay;\n        return false;\n    }\n\n    // The timer may be rebased (e.g. on level entry). Never subtract a\n    // newer unsigned timestamp from an older one.\n    if (frameTicks < lastFrameTicks)\n    {\n        fprintf(stderr, \"[webOS timing] clock moved backwards: now=%llu previous=%llu interval=%llu\\n\",\n                (unsigned long long)frameTicks, (unsigned long long)lastFrameTicks,\n                (unsigned long long)g_frameDelay);\n        lastFrameTicks = frameTicks;\n        return true;\n    }\n\n    const uint64_t elapsed = frameTicks - lastFrameTicks;\n    if (elapsed >= g_frameDelay)\n    {\n        if (elapsed / g_frameDelay > 120)\n            fprintf(stderr, \"[webOS timing] large frame gap: elapsed=%llu interval=%llu\\n\",\n                    (unsigned long long)elapsed, (unsigned long long)g_frameDelay);\n\n        // Equivalent to advancing whole frame intervals, but bounded work\n        // regardless of the duration of a pause or the number of missed frames.\n        lastFrameTicks = frameTicks - elapsed % g_frameDelay;\n        return true;\n    }"
+  ],
+  [
+    "source/build/include/baselayer.h",
+    "        case -1: maxFPS = refreshfreq; break;",
+    "        case -1: maxFPS = (refreshfreq >= 1.0 && refreshfreq <= 1000.0) ? (int)refreshfreq : 60; break;"
+  ],
+  [
+    "source/build/include/baselayer.h",
+    "    return tabledivide64(timerGetNanoTickRate(), maxFPS);",
+    "    if (maxFPS <= 0) return 0;\n    return timerGetNanoTickRate() / (uint64_t)maxFPS;"
+  ],
+  [
+    "source/build/src/sdlayer.cpp",
+    "    static double lastrefreshfreq;",
+    "    // Some Wayland backends cannot report refresh rate (0 Hz).\n    if (!(refreshfreq >= 1.0 && refreshfreq <= 1000.0))\n    {\n        fprintf(stderr, \"[webOS timing] invalid display refresh %.2f Hz; using 60 Hz\\n\", refreshfreq);\n        refreshfreq = 60.0;\n    }\n\n    static double lastrefreshfreq;"
+  ]
+]:
+    p = root / path
+    text = p.read_text()
+    if text.count(old) != 1:
+        raise SystemExit("EDuke32 frame timing anchor mismatch: " + path + ": " + old[:100])
+    p.write_text(text.replace(old, new, 1))
