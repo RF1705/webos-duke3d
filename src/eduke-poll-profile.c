@@ -16,6 +16,59 @@ static int enabled;
 static uint64_t last_report;
 static unsigned slow_calls;
 static uint64_t slow_ns;
+static __thread const char *active_gl;
+static __thread uintptr_t dispatch_caller;
+struct poll_bucket { const char *name; unsigned count; uint64_t ns; };
+static struct poll_bucket buckets[192];
+static unsigned bucket_count;
+const char *webos_gl_trace_enter(const char *name)
+{
+    const char *old = active_gl;
+    active_gl = name;
+    return old;
+}
+void webos_gl_trace_leave(const char *old) { active_gl = old; }
+struct wl_display;
+struct wl_event_queue;
+typedef int (*dispatch_impl)(struct wl_display *, struct wl_event_queue *);
+static dispatch_impl real_dispatch;
+int wl_display_dispatch_queue(struct wl_display *display, struct wl_event_queue *queue)
+{
+    dispatch_impl next = __atomic_load_n(&real_dispatch, __ATOMIC_ACQUIRE);
+    if (!next) {
+        void *lib = dlopen("libwayland-client.so.0", RTLD_LAZY | RTLD_LOCAL);
+        if (lib) next = (dispatch_impl)dlsym(lib, "wl_display_dispatch_queue");
+        if (!next) next = (dispatch_impl)dlsym(RTLD_NEXT, "wl_display_dispatch_queue");
+        if (!next) { errno = ENOSYS; return -1; }
+        __atomic_store_n(&real_dispatch, next, __ATOMIC_RELEASE);
+    }
+    uintptr_t old = dispatch_caller;
+    dispatch_caller = (uintptr_t)__builtin_return_address(0);
+    int result = next(display, queue);
+    dispatch_caller = old;
+    return result;
+}
+static void add_bucket(uint64_t ns) {
+    const char *name = active_gl;
+    unsigned i;
+    for (i = 0; i < bucket_count; ++i)
+        if (buckets[i].name == name) break;
+    if (i == bucket_count) {
+        if (i == sizeof(buckets) / sizeof(buckets[0])) return;
+        buckets[i] = (struct poll_bucket){name, 0, 0};
+        ++bucket_count;
+    }
+    ++buckets[i].count;
+    buckets[i].ns += ns;
+}
+static void report_buckets(void) {
+    for (unsigned i = 0; i < bucket_count; ++i)
+        fprintf(stderr, "[webOS glwait] api=%s calls=%u sum=%.2fms\n",
+                buckets[i].name ? buckets[i].name : "outside GL",
+                buckets[i].count, buckets[i].ns / 1000000.0);
+    bucket_count = 0;
+}
+
 
 void webos_poll_profile_start(void)
 {
@@ -70,6 +123,7 @@ int poll(struct pollfd *fds, nfds_t nfds, int timeout)
         if (end >= begin && end - begin >= 5000000u) {
             ++slow_calls;
             slow_ns += end - begin;
+            add_bucket(end - begin);
             if (end - last_report >= 2000000000u) {
                 last_report = end;
                 int fd = fds[0].fd;
@@ -82,6 +136,9 @@ int poll(struct pollfd *fds, nfds_t nfds, int timeout)
                         fd, target, (unsigned)(unsigned short)fds[0].events,
                         (unsigned)(unsigned short)fds[0].revents, timeout,
                         (end - begin) / 1000000.0, result, slow_calls, slow_ns / 1000000.0);
+                report_buckets();
+                fprintf(stderr, "[webOS glwait] current=%s\n", active_gl ? active_gl : "outside GL");
+                if (dispatch_caller) describe("wayland-caller", 0, dispatch_caller);
                 slow_calls = 0;
                 slow_ns = 0;
                 describe("caller", 0, (uintptr_t)__builtin_return_address(0));

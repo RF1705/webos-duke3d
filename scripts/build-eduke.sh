@@ -54,7 +54,7 @@ make -C "$upstream" -j"$(nproc)" eduke32 \
     HAVE_GTK2=0 STARTUP_WINDOW=0 HAVE_FLAC=0 HAVE_VORBIS=0 HAVE_XMP=0 USE_LIBVPX=0 USE_MIMALLOC=0 \
     LTO=0 OPTLEVEL=2 OPTOPT= SDLCONFIG="bash $root/scripts/sdl2-config" PKG_CONFIG=false \
     CUSTOMOPT="-D_GNU_SOURCE -DUSE_GLES2" \
-    LDFLAGS="$work/eduke-init.o $work/eduke-controller.o $work/eduke-poll-profile.o -Wl,--export-dynamic-symbol=poll -static-libgcc -static-libstdc++ -Wl,--disable-new-dtags,-rpath,'\$\$ORIGIN/lib' -Wl,-rpath-link,$WEBOS_SDL/lib -Wl,-rpath-link,$sysroot/usr/lib"
+    LDFLAGS="$work/eduke-init.o $work/eduke-controller.o $work/eduke-poll-profile.o -Wl,--export-dynamic-symbol=poll -Wl,--export-dynamic-symbol=wl_display_dispatch_queue -static-libgcc -static-libstdc++ -Wl,--disable-new-dtags,-rpath,'\$\$ORIGIN/lib' -Wl,-rpath-link,$WEBOS_SDL/lib -Wl,-rpath-link,$sysroot/usr/lib"
 rm -rf "$stage"
 mkdir -p "$stage/lib" "$stage/licenses/eduke32" "$stage/licenses/gl4es"
 cp "$root/package/eduke-appinfo.json" "$stage/appinfo.json"
