@@ -47,8 +47,8 @@ static int open_state(const char *dir)
 int webos_eduke_prepare(int *argc, char ***argv)
 {
     char data[PATH_MAX], grp[PATH_MAX], path[PATH_MAX];
-    static char search[PATH_MAX];
-    static char *args[6];
+    static char search[PATH_MAX + 3];
+    static char *args[5];
     const char *state = STATE_DIR;
 
     if (mkdir(DATA_DIR, 0755) && errno != EEXIST) {
@@ -109,16 +109,15 @@ int webos_eduke_prepare(int *argc, char ***argv)
         perror("setenv");
         return 1;
     }
-    snprintf(search, sizeof(search), "%s", data);
+    snprintf(search, sizeof(search), "-j%s", data);
     printf("Starting engine in-process; data=%s; group=%s\n", data, name);
     /* Ignore webOS JSON launch metadata; EDuke32 expects its own CLI options. */
     args[0] = (*argv)[0];
     args[1] = "-usecwd";
     args[2] = "-nosetup";
-    args[3] = "-j";
-    args[4] = search;
-    args[5] = NULL;
-    *argc = 5;
+    args[3] = search;
+    args[4] = NULL;
+    *argc = 4;
     *argv = args;
     return 0;
 }

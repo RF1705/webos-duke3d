@@ -5,6 +5,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: eduke32-experimental-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     if: github.ref == 'refs/heads/experimental/eduke32'
