@@ -1,7 +1,5 @@
 name: Build experimental EDuke32 webOS IPK
 on:
-  push:
-    branches: [main, experimental/eduke32, experimental/eduke32-fast-shader]
   workflow_dispatch:
 permissions:
   contents: read

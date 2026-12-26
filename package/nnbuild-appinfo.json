@@ -1,10 +1,10 @@
 {
   "id": "com.rf1705.nnbuild",
-  "version": "0.0.2",
+  "version": "0.1.0",
   "vendor": "RF1705",
   "type": "native",
   "main": "nnbuild",
-  "title": "NNBuild (Test)",
+  "title": "NNBuild",
   "icon": "eduke32-80.png",
   "mediumLargeIcon": "eduke32-115.png",
   "largeIcon": "eduke32-130.png",

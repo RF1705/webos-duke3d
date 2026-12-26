@@ -1,16 +1,7 @@
-# NNBuild for webOS (test version)
+# NNBuild for webOS: changes
 
-A test build of [NNBuild](https://github.com/aabluedragon/nnbuild) 1.0.89, a
-NetDuke32 fork, for LG webOS TVs. It has single player and online multiplayer
-in one program. EDuke32 stays the released port ([EDUKE32.md](EDUKE32.md)).
-
-## Install and data
-
-The package `com.rf1705.nnbuild` installs next to EDuke32. It reads the same
-game data: `duke3d.grp` in `/media/developer/duke3d`, or in the directory named
-in `/media/developer/duke3d/data-directory.txt`. No game data is included.
-Settings, saved games and logs are in `/media/developer/nnbuild-state`. Saved
-games of EDuke32 do not work here, and the other way round.
+The port builds [NNBuild](https://github.com/aabluedragon/nnbuild) 1.0.89.
+Installation, controls and test status are in [README.md](README.md).
 
 ## Differences from upstream
 
@@ -27,11 +18,10 @@ games of EDuke32 do not work here, and the other way round.
 - German menus when the TV is set to German (`language.txt` in the state
   directory with `de`, `en` or `auto` overrides this)
 
-## Multiplayer
+## Restart for matches
 
-All players need NNBuild 1.0.89 and the same game data. "JOIN GAME" lists the
-public matches, "HOST GAME" opens one on UDP port 23513. NNBuild starts itself
-again (same process, `execv`) to join, host or leave a match.
+NNBuild starts itself again (same process, `execv`) to join, host or leave a
+match. `src/nnbuild-launcher.c` keeps the options and the log in that case.
 
 ## Build
 

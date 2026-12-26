@@ -1,12 +1,12 @@
-name: Build NNBuild test webOS IPK
+name: Build NNBuild webOS IPK
 on:
   push:
-    branches: [experimental/nnbuild]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: nnbuild-test-${{ github.ref }}
+  group: nnbuild-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build:
@@ -31,6 +31,6 @@ jobs:
         run: bash scripts/build-nnbuild.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: nnbuild-webos-test
+          name: nnbuild-webos
           path: dist-nnbuild/
           if-no-files-found: error
