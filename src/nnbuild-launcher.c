@@ -63,6 +63,7 @@ int webos_nnbuild_prepare(int *argc, char ***argv)
 
     if (make_dir(DATA_DIR) || make_dir(STATE_DIR)) return 1;
     if (join(path, sizeof(path), STATE_DIR, "launcher.log")) return 1;
+    if (!again) rename(path, STATE_DIR "/launcher.log.old");
     int logfd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW | (again ? 0 : O_TRUNC), 0644);
     if (logfd < 0) { perror("open launcher.log"); return 1; }
     if (dup2(logfd, STDERR_FILENO) < 0 || dup2(logfd, STDOUT_FILENO) < 0) {

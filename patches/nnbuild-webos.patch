@@ -38,10 +38,10 @@ index 1ec5947..9bbe950 100644
  extern void bind_2d_texture(GLuint texture, int filter);
 diff --git a/source/build/include/webos_polymost_frag.h b/source/build/include/webos_polymost_frag.h
 new file mode 100644
-index 0000000..e8d47f0
+index 0000000..2c06ad8
 --- /dev/null
 +++ b/source/build/include/webos_polymost_frag.h
-@@ -0,0 +1,160 @@
+@@ -0,0 +1,165 @@
 +// Fragment shader for the webOS build (single-core Mali GPU at 1080p): same
 +// uniforms and result as polymost1Frag.glsl, but optional features are skipped
 +// with branches on uniforms instead of being computed and mixed away for every
@@ -146,6 +146,11 @@ index 0000000..e8d47f0
 +            }
 +
 +            color.a = 1.0-floor(index);
++        }
++        else if (u_clamp.x+u_clamp.y > 1.5)
++        {
++            //pictures of the menus and the HUD: they do not repeat, so there is no seam to hide
++            color = texture2D(s_texture, u_texturePosSize.xy+clamp(u_texturePosSize.zw*clamp(newCoord, 0.0, 1.0), u_halfTexelSize, u_texturePosSize.zw-u_halfTexelSize));
 +        }
 +        else
 +        {
@@ -281,10 +286,22 @@ index 9a34857..7290163 100644
      void *const proc = SDL_GL_GetProcAddress(name);
  #endif
 diff --git a/source/build/src/glsurface.cpp b/source/build/src/glsurface.cpp
-index cf8b348..7cb092a 100644
+index cf8b348..67b683d 100644
 --- a/source/build/src/glsurface.cpp
 +++ b/source/build/src/glsurface.cpp
-@@ -111,7 +111,7 @@ bool glsurface_initialize(vec2_t bufferResolution)
+@@ -77,7 +77,11 @@ bool glsurface_initialize(vec2_t bufferResolution)
+ 
+     buffer = Xmalloc(bufferSize);
+     
++#ifdef WEBOS_PORT
++    if (!quadVertsID || !glIsBuffer(quadVertsID))   // GL4ES calls 0 a buffer
++#else
+     if (!glIsBuffer(quadVertsID))
++#endif
+         glGenBuffers(1, &quadVertsID);
+ 
+     buildgl_bindBuffer(GL_ARRAY_BUFFER, quadVertsID);
+@@ -111,7 +115,7 @@ bool glsurface_initialize(vec2_t bufferResolution)
      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, 1);
      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
@@ -293,7 +310,7 @@ index cf8b348..7cb092a 100644
  
      glsurface_setPalette(curpalettefaded);
  
-@@ -147,8 +147,14 @@ bool glsurface_initialize(vec2_t bufferResolution)
+@@ -147,8 +151,14 @@ bool glsurface_initialize(vec2_t bufferResolution)
           void main()\n\
           {\n\
               vec4 color = texture2D(s_texture, v_texCoord.xy);\n\
@@ -310,7 +327,7 @@ index cf8b348..7cb092a 100644
               \n\
               // DEBUG \n\
               //color = texture2D(s_palette, v_texCoord.xy);\n\
-@@ -262,7 +268,7 @@ void glsurface_blitBuffer()
+@@ -262,7 +272,7 @@ void glsurface_blitBuffer()
          glUniform4f(colorCorrectionLoc, g_glColorCorrection.x, g_glColorCorrection.y, g_glColorCorrection.z, g_glColorCorrection.w);
  
      buildgl_activeTexture(GL_TEXTURE0);
@@ -320,7 +337,7 @@ index cf8b348..7cb092a 100644
      glDrawArrays(GL_TRIANGLE_STRIP,
                   0,
 diff --git a/source/build/src/polymost.cpp b/source/build/src/polymost.cpp
-index 8ceb909..9b159a4 100644
+index 8ceb909..45f59fe 100644
 --- a/source/build/src/polymost.cpp
 +++ b/source/build/src/polymost.cpp
 @@ -22,6 +22,9 @@ Ken Silverman's official web site: http://www.advsys.net/ken
@@ -359,7 +376,19 @@ index 8ceb909..9b159a4 100644
  #ifndef __EMSCRIPTEN__
  static int32_t lastglpolygonmode = 0; //FUK
  #endif
-@@ -515,8 +527,31 @@ static GLuint polymost2_compileShader(GLenum shaderType, const char *source)
+@@ -249,7 +261,11 @@ static float polymost1RotMatrix[16] = { 1.f, 0.f, 0.f, 0.f,
+                                         0.f, 0.f, 1.f, 0.f,
+                                         0.f, 0.f, 0.f, 1.f };
+ static GLint polymost1ShadeInterpolateLoc = -1;
++#ifdef WEBOS_PORT
++static float polymost1ShadeInterpolate = 0.f;   // or the menus use the slow program until the first level
++#else
+ static float polymost1ShadeInterpolate = 1.f;
++#endif
+ static GLint polymost1ColorCorrectionLoc = -1;
+ vec4f_t g_glColorCorrection = { 1.f, 1.f, 1.f, 0.f };
+ 
+@@ -515,8 +531,31 @@ static GLuint polymost2_compileShader(GLenum shaderType, const char *source)
      return polymost_compileShader(shaderType, 1, &source);
  }
  
@@ -391,7 +420,7 @@ index 8ceb909..9b159a4 100644
  #ifdef __EMSCRIPTEN__
      // The legacy GL translator prepends its declarations, so the browser
      // shader uses GLSL ES 1.00 and implicit derivatives for tile sampling.
-@@ -557,6 +592,7 @@ vec4 sampleTile(vec2 coord)
+@@ -557,6 +596,7 @@ vec4 sampleTile(vec2 coord)
  
      const char *const sources[] = { preamble, extended ? "#define POLYMOST1_EXTENDED\n" : "", polymost1Frag, sample };
      return polymost_compileShader(GL_FRAGMENT_SHADER, ARRAY_SIZE(sources), sources);
@@ -399,7 +428,7 @@ index 8ceb909..9b159a4 100644
  }
  
  void polymost_glreset()
-@@ -633,21 +669,29 @@ static void Polymost_DetermineTextureFormatSupport(void);
+@@ -633,21 +673,29 @@ static void Polymost_DetermineTextureFormatSupport(void);
  // reset vertex pointers to polymost default
  void polymost_resetVertexPointers()
  {
@@ -433,7 +462,7 @@ index 8ceb909..9b159a4 100644
      }
      glClientActiveTexture(GL_TEXTURE0);
  #endif
-@@ -745,6 +789,27 @@ static void polymost_setCurrentShaderProgram(uint32_t programID)
+@@ -745,6 +793,27 @@ static void polymost_setCurrentShaderProgram(uint32_t programID)
      glUniform4f(polymost1ColorCorrectionLoc, g_glColorCorrection.x, g_glColorCorrection.y, g_glColorCorrection.z, g_glColorCorrection.w);
  }
  
@@ -461,7 +490,21 @@ index 8ceb909..9b159a4 100644
  void polymost_setColorCorrection(vec4f_t const &colorCorrection)
  {
      if (!gl.currentShaderProgramID || gl.currentShaderProgramID != polymost1CurrentShaderProgramID)
-@@ -892,6 +957,9 @@ void polymost_useColorOnly(char useColorOnly)
+@@ -775,7 +844,13 @@ void polymost_setHalfTexelSize(vec2f_t const &halfTexelSize)
+ 
+ static void polymost_setPalswap(uint32_t index)
+ {
++#ifdef WEBOS_PORT
++    // None yet. With 0 the position stayed unset, on the edge of two colours,
++    // until something drew with another palette swap: the first menu did not.
++    static uint32_t lastPalswapIndex = UINT32_MAX;
++#else
+     static uint32_t lastPalswapIndex;
++#endif
+ 
+     if (gl.currentShaderProgramID != polymost1CurrentShaderProgramID || index == lastPalswapIndex)
+         return;
+@@ -892,6 +967,9 @@ void polymost_useColorOnly(char useColorOnly)
  
      polymost1UseColorOnly = useColorOnly;
      glUniform1f(polymost1UseColorOnlyLoc, polymost1UseColorOnly);
@@ -471,7 +514,7 @@ index 8ceb909..9b159a4 100644
  }
  
  void polymost_usePaletteIndexing(char usePaletteIndexing)
-@@ -901,6 +969,9 @@ void polymost_usePaletteIndexing(char usePaletteIndexing)
+@@ -901,6 +979,9 @@ void polymost_usePaletteIndexing(char usePaletteIndexing)
  
      polymost1UsePalette = usePaletteIndexing;
      glUniform1f(polymost1UsePaletteLoc, polymost1UsePalette);
@@ -481,7 +524,7 @@ index 8ceb909..9b159a4 100644
  }
  
  void polymost_useDetailMapping(char useDetailMapping)
-@@ -934,6 +1005,9 @@ void polymost_npotEmulation(char npotEmulation, float factor, float xOffset)
+@@ -934,6 +1015,9 @@ void polymost_npotEmulation(char npotEmulation, float factor, float xOffset)
  
      polymost1NPOTEmulation = { xOffset, factor, (float)npotEmulation, 1.f/factor };
      glUniform4f(polymost1NPOTEmulationLoc, polymost1NPOTEmulation.x, polymost1NPOTEmulation.y, polymost1NPOTEmulation.z, polymost1NPOTEmulation.w);
@@ -491,7 +534,7 @@ index 8ceb909..9b159a4 100644
  }
  
  void polymost_shadeInterpolate(int32_t shadeInterpolate)
-@@ -943,6 +1017,9 @@ void polymost_shadeInterpolate(int32_t shadeInterpolate)
+@@ -943,6 +1027,9 @@ void polymost_shadeInterpolate(int32_t shadeInterpolate)
  
      polymost1ShadeInterpolate = shadeInterpolate;
      glUniform1f(polymost1ShadeInterpolateLoc, polymost1ShadeInterpolate);
@@ -501,7 +544,7 @@ index 8ceb909..9b159a4 100644
  }
  
  static void polymost_bindPth(pthtyp const * const pPth)
-@@ -1063,7 +1140,10 @@ bool polymost_glinit()
+@@ -1063,7 +1150,10 @@ bool polymost_glinit()
      //POGOTODO: require a max texture size >= 2048
      tilesheetSize = glinfo.maxTextureSize;
  
@@ -513,7 +556,7 @@ index 8ceb909..9b159a4 100644
      tilesheetSize = min(tilesheetSize, 4096);
  #elif (defined _MSC_VER) || (!defined BITNESS64)
      if (tilesheetSize > 8192)
-@@ -1249,6 +1329,24 @@ bool polymost_glinit()
+@@ -1249,6 +1339,24 @@ bool polymost_glinit()
          glDetachShader(polymost1BasicShaderProgramID, polymost1BasicFragmentShaderID);
  #endif
  
@@ -538,7 +581,7 @@ index 8ceb909..9b159a4 100644
      }
  
      // GL spec says glDeleteShader() on a shader attached to a program or on a value of 0 are both fine.
-@@ -1275,6 +1373,15 @@ bool polymost_glinit()
+@@ -1275,6 +1383,15 @@ bool polymost_glinit()
      glUniform1i(polymost1DetailSamplerLoc, 3);
      glUniform1i(polymost1GlowSamplerLoc, 4);
      polymost_setPalswapSize();
@@ -554,7 +597,7 @@ index 8ceb909..9b159a4 100644
      polymost_setCurrentShaderProgram(polymost1BasicShaderProgramID);
      glUniform1i(polymost1TexSamplerLoc, 0);
      glUniform1i(polymost1PalSwapSamplerLoc, 1);
-@@ -1573,7 +1680,7 @@ static void resizeglcheck(void)
+@@ -1573,7 +1690,7 @@ static void resizeglcheck(void)
      m[2][0] = 2.f * ghoriz2 * gstang / fxdimen;
      m[2][1] = 2.f * (ghoriz2 * gctang + ghorizcorrect) / fydimen;
      m[2][3] = 1.f;
@@ -563,7 +606,7 @@ index 8ceb909..9b159a4 100644
      // Not every browser can clamp depth (EXT_depth_clamp). An infinite far
      // plane keeps parallax skies visible beyond the desktop far plane.
      m[2][2] = 1.f;
-@@ -1999,14 +2106,19 @@ void uploadtextureindexed(int32_t doalloc, vec2_t offset, vec2_t siz, intptr_t t
+@@ -1999,14 +2116,19 @@ void uploadtextureindexed(int32_t doalloc, vec2_t offset, vec2_t siz, intptr_t t
          glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
          glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
          glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
@@ -585,7 +628,7 @@ index 8ceb909..9b159a4 100644
      }
  }
  
-@@ -2082,7 +2194,7 @@ void uploadpalswap(int32_t palookupnum)
+@@ -2082,7 +2204,7 @@ void uploadpalswap(int32_t palookupnum)
          glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, 1.f);
          glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
          glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
@@ -594,7 +637,7 @@ index 8ceb909..9b159a4 100644
      }
  
      int32_t column = palookupnum%(PALSWAP_TEXTURE_SIZE/256);
-@@ -2099,9 +2211,9 @@ void uploadpalswap(int32_t palookupnum)
+@@ -2099,9 +2221,9 @@ void uploadpalswap(int32_t palookupnum)
      if (rowHeight > numshades)
      {
          static char blackPixels256[256] = {0};
@@ -606,7 +649,7 @@ index 8ceb909..9b159a4 100644
  }
  
  
-@@ -3290,6 +3402,12 @@ static void polymost_flatskyrender(vec2f_t const* const dpxy, int32_t const n, i
+@@ -3290,6 +3412,12 @@ static void polymost_flatskyrender(vec2f_t const* const dpxy, int32_t const n, i
  
  void polymost_startBufferedDrawing(int nn)
  {
@@ -619,7 +662,7 @@ index 8ceb909..9b159a4 100644
      if (nn * 5 + drawpolyVertsOffset > (drawpolyVertsSubBufferIndex + 1) * drawpolyVertsBufferLength)
      {
          if (persistentStreamBuffer)
-@@ -3337,6 +3455,25 @@ extern "C" int nnb_web_drawPoly(unsigned buffer, int mode, int first, int count,
+@@ -3337,6 +3465,25 @@ extern "C" int nnb_web_drawPoly(unsigned buffer, int mode, int first, int count,
  
  void polymost_finishBufferedDrawing(int mode)
  {
@@ -645,7 +688,7 @@ index 8ceb909..9b159a4 100644
      // The shared drawpoly VBO pointers stay valid across polygons. Model and
      // voxel renderers restore them when they return, while a stream-buffer
      // reallocation restores them in polymost_startBufferedDrawing(). Repeating
-@@ -8431,7 +8568,11 @@ int32_t polymost_lintersect(int32_t x1, int32_t y1, int32_t x2, int32_t y2,
+@@ -8431,7 +8578,11 @@ int32_t polymost_lintersect(int32_t x1, int32_t y1, int32_t x2, int32_t y2,
  #define TSPR_OFFSET_FACTOR2 (1.f - (1.f/2048.f))
  #define TSPR_DEPTH_OFFSET_WALL(x) (x * r_spritedepthmul)
  #define TSPR_DEPTH_OFFSET_FLOOR(x) (x * r_spritedepthmul)
