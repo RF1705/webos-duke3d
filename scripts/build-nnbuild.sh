@@ -62,7 +62,7 @@ make -C "$upstream" -j"$(nproc)" nnbuild obj=obj-arm \
 rm -rf "$stage"
 mkdir -p "$stage/lib" "$stage/licenses/nnbuild" "$stage/licenses/gl4es"
 cp "$root/package/nnbuild-appinfo.json" "$stage/appinfo.json"
-cp "$root"/package/eduke-icons/*.png "$stage/"
+cp "$root"/package/nnbuild-icons/*.png "$stage/"
 install -m 755 "$upstream/nnbuild" "$stage/nnbuild"
 cp "$upstream/eduke32.dat" "$stage/"
 libgl=$(find "$gl4es/lib" "$work/gl4es-build" -type f \( -name 'libGL.so*' -o -name 'libGL4ES.so*' \) -print -quit)

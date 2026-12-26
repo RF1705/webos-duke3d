@@ -7,9 +7,9 @@ Installation, controls and test status are in [README.md](README.md).
 
 `patches/nnbuild-webos.patch`, everything under `WEBOS_PORT`:
 
-- OpenGL ES 2 through GL4ES, with the short fragment shader of the EDuke32 port
+- OpenGL ES 2 through GL4ES, with a shorter fragment shader
 - 1920x1080 full screen
-- the controller layout of the EDuke32 port (crouch toggle on the right stick);
+- a twin-stick controller layout (crouch toggle on the right stick);
   upstream's Duke game ignores the stick that looks around
 - menus work with a controller: D-pad or left stick, A = Enter, B = Escape,
   Start = menu

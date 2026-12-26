@@ -254,13 +254,6 @@ static const struct { const char *en; const char *de; } labels[] = {
 #endif
 };
 
-/* Used by EDuke32, which has its own label table. */
-int webos_ui_german(void)
-{
-    if (language < 0) init_language();
-    return language > 0;
-}
-
 const char *webos_tr(const char *text)
 {
     if (!text) return text;

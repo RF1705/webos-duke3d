@@ -2,16 +2,13 @@
 
 Native webOS port of [NNBuild](https://github.com/aabluedragon/nnbuild) for LG TVs, with single player and online multiplayer in one app. NNBuild is a fork of NetDuke32, which comes from EDuke32. The OpenGL renderer (Polymost) runs through [GL4ES](https://github.com/ptitSeb/gl4es) on GLES2. This repository contains platform integration and build tooling only; no commercial game data is included.
 
-Earlier ports: [EDuke32](EDUKE32.md) and [JFDuke3D](JFDUKE3D.md).
+The earlier JFDuke3D port is described in [JFDUKE3D.md](JFDUKE3D.md).
 
 ## Status
 
 Based on NNBuild 1.0.89. Tested on one rooted LG TV (OLED B1, MediaTek) in 1920 × 1080: picture, game controller and an online match on a public server work. The match ran at 40 to 52 fps. The menus are slower, at about 26 to 44 fps. Other TV models and developer-mode installs still need testing.
 
-Compared to EDuke32:
-
-- 57 of the 512 script command names of the EDuke32 port are missing, so newer mods may not run
-- saved games of EDuke32 cannot be loaded
+NNBuild lacks some newer script commands, so newer mods may not run.
 
 ## Download
 
@@ -20,7 +17,7 @@ Download the IPK from [Releases](https://github.com/RF1705/webos-duke3d/releases
 ## Installation
 
 1. Install the IPK with webOS Device Manager or `ares-install --device <device> <file.ipk>`. The app ID is `com.rf1705.nnbuild`.
-2. On the TV, create `/media/developer/duke3d` and copy your own original `duke3d.grp` (or `DUKE3D.GRP`) into it. The EDuke32 and JFDuke3D ports use the same directory.
+2. On the TV, create `/media/developer/duke3d` and copy your own original `duke3d.grp` (or `DUKE3D.GRP`) into it. JFDuke3D uses the same directory.
 3. Launch the app. Settings, saved games and logs are kept in `/media/developer/nnbuild-state`.
 
 To keep the game data somewhere else, for example on a mounted NAS, put its absolute directory path on the first line of `/media/developer/duke3d/data-directory.txt`.

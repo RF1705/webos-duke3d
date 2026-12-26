@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Draw the EDuke32 webOS icon: an original, worn radiation warning sign.
+"""Draw the NNBuild webOS icon: an original, worn radiation warning sign.
 
 Everything is computed here from the generic trefoil symbol; no game artwork
-and no third-party image is used. The finished files are in package/eduke-icons.
-Usage: eduke-icon.py OUTPUT.png [SIZE]
+and no third-party image is used. The finished files are in package/nnbuild-icons.
+Usage: nnbuild-icon.py OUTPUT.png [SIZE]
 """
 import math
 import struct

@@ -1177,7 +1177,7 @@ index 02b0aca..39cd2b1 100644
          ud.config.JoystickAnalogueAxes[i] = i < (int)ARRAY_SIZE(stickdefaults) ? CONFIG_AnalogNameToNum(stickdefaults[i]) : -1;
      }
 +#ifdef WEBOS_PORT
-+    // The layout of the EDuke32 build for the TV.
++    // The controller layout for the TV.
 +    static struct { int button; char const *function; } const buttondefaults[] =
 +    {
 +        { CONTROLLER_BUTTON_A, "Jump" },
@@ -1348,8 +1348,8 @@ index 6e07c0f..146bb77 100644
      {
          tempInput.q16avel = fix16_sadd(tempInput.q16avel, NNB_MouseFixed(info.mousex, 32));
 +#ifdef WEBOS_PORT
-+        // The stick that turns and looks, which nothing read here: the speeds
-+        // of EDuke32 for one tick.
++        // The stick that turns and looks, which nothing read here: its
++        // speeds for one tick.
 +        tempInput.q16avel = fix16_sadd(tempInput.q16avel, NNB_ScaleInput(info.dyaw, 65536 * 64, 32767));
 +#endif
      }
