@@ -58,7 +58,7 @@ make -C "$upstream" -j"$(nproc)" eduke32 \
 rm -rf "$stage"
 mkdir -p "$stage/lib" "$stage/licenses/eduke32" "$stage/licenses/gl4es"
 cp "$root/package/eduke-appinfo.json" "$stage/appinfo.json"
-python3 "$root/scripts/icon.py" "$stage/icon.png"
+python3 "$root/scripts/eduke-icon.py" "$stage/icon.png"
 install -m 755 "$upstream/eduke32" "$stage/eduke32"
 libgl=$(find "$gl4es/lib" "$work/gl4es-build" -type f \( -name 'libGL.so*' -o -name 'libGL4ES.so*' \) -print -quit)
 test -n "$libgl"

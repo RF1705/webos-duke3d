@@ -470,9 +470,9 @@ static void webos_install_gl_trace()
 patch_once("source/duke3d/src/config.cpp", [
   ["    ud.auto_run               = 1;", "    ud.auto_run               = 0;"],
   ["        { CONTROLLER_BUTTON_A, gamefunc_Open },\n        { CONTROLLER_BUTTON_B, gamefunc_Inventory },\n",
-   "        { CONTROLLER_BUTTON_A, gamefunc_Jump },\n        { CONTROLLER_BUTTON_B, gamefunc_Crouch },\n"],
+   "        { CONTROLLER_BUTTON_A, gamefunc_Jump },\n        { CONTROLLER_BUTTON_B, gamefunc_Center_View },\n"],
   ["        { CONTROLLER_BUTTON_LEFTSTICK, gamefunc_Run },\n        { CONTROLLER_BUTTON_RIGHTSTICK, gamefunc_Toggle_Crouch },\n        { CONTROLLER_BUTTON_DPAD_UP, gamefunc_Previous_Weapon },\n        { CONTROLLER_BUTTON_DPAD_DOWN, gamefunc_Next_Weapon },\n        { CONTROLLER_BUTTON_LEFTSHOULDER, gamefunc_Crouch },\n        { CONTROLLER_BUTTON_RIGHTSHOULDER, gamefunc_Alt_Fire },\n        { CONTROLLER_BUTTON_MISC, gamefunc_Third_Person_View },\n",
-   "        { CONTROLLER_BUTTON_LEFTSTICK, gamefunc_AutoRun },\n        { CONTROLLER_BUTTON_RIGHTSTICK, gamefunc_Center_View },\n        { CONTROLLER_BUTTON_DPAD_UP, gamefunc_Inventory },\n        { CONTROLLER_BUTTON_DPAD_DOWN, gamefunc_MedKit },\n        { CONTROLLER_BUTTON_LEFTSHOULDER, gamefunc_Previous_Weapon },\n        { CONTROLLER_BUTTON_RIGHTSHOULDER, gamefunc_Next_Weapon },\n"],
+   "        { CONTROLLER_BUTTON_LEFTSTICK, gamefunc_AutoRun },\n        { CONTROLLER_BUTTON_RIGHTSTICK, gamefunc_Toggle_Crouch },\n        { CONTROLLER_BUTTON_DPAD_UP, gamefunc_Inventory },\n        { CONTROLLER_BUTTON_DPAD_DOWN, gamefunc_MedKit },\n        { CONTROLLER_BUTTON_LEFTSHOULDER, gamefunc_Previous_Weapon },\n        { CONTROLLER_BUTTON_RIGHTSHOULDER, gamefunc_Next_Weapon },\n"],
   ["        { CONTROLLER_BUTTON_X, gamefunc_Inventory },", "        { CONTROLLER_BUTTON_X, gamefunc_Open },"],
   ["        { CONTROLLER_AXIS_TRIGGERLEFT, 1, gamefunc_Jump },", "        { CONTROLLER_AXIS_TRIGGERLEFT, 1, gamefunc_Run },"],
   # JFDuke3D: look scale 8192 of 65536 is half of this port's default speed.
@@ -490,7 +490,7 @@ patch_once("source/duke3d/src/config.cpp", [
   ["    OSD_Exec(tempbuf);\n\n#ifdef __ANDROID__",
    "    OSD_Exec(tempbuf);\n\n    if (webos_controller_preset_old)\n    {\n        ud.auto_run = 0;\n        ud.config.JoystickAimAssist = ud.config.JoystickAimWeight = ud.config.JoystickViewCentering = 0;\n        webos_controller_preset_old = false;\n    }\n\n#ifdef __ANDROID__"],
   ["    if (ud.setup.usejoystick)\n    {\n        for (int dummy=0; dummy<MAXJOYBUTTONSANDHATS; dummy++)",
-   "    if (ud.setup.usejoystick)\n    {\n        SCRIPT_PutNumber(ud.config.scripthandle, \"Controls\", \"WebOSControllerPreset\", 1, FALSE, FALSE);\n        for (int dummy=0; dummy<MAXJOYBUTTONSANDHATS; dummy++)"],
+   "    if (ud.setup.usejoystick)\n    {\n        SCRIPT_PutNumber(ud.config.scripthandle, \"Controls\", \"WebOSControllerPreset\", 2, FALSE, FALSE);\n        for (int dummy=0; dummy<MAXJOYBUTTONSANDHATS; dummy++)"],
 ])
 
 # Textures are still preloaded, but each progress screen waits for the GPU.
@@ -500,4 +500,11 @@ patch_once("source/duke3d/src/premap.cpp", [
   ["        if (cntDisplayed+(i&7) < cnt-(i&7) && engineFPSLimit(true))\n        {\n            int const percentComplete = min(100, tabledivide32(100 * cntDisplayed, g_precacheCount));\n            cntDisplayed = logapproach(cntDisplayed, cnt);\n            pctDisplayed = logapproach(pctDisplayed, percentComplete);\n",
    "        if (cntDisplayed < cnt && timerGetTicks() - lastProgress >= 250)\n        {\n            cntDisplayed = cnt;\n            pctDisplayed = min(100, tabledivide32(100 * cntDisplayed, g_precacheCount));\n"],
   ["            G_DoLoadScreen(tempbuf, pctDisplayed);\n", "            G_DoLoadScreen(tempbuf, pctDisplayed);\n            lastProgress = timerGetTicks();\n"],
+])
+
+# Preset 1 (0.0.11/0.0.12) had crouch on B. Move it to the right stick in saved
+# bindings too, but only where that old default is still unchanged.
+patch_once("source/duke3d/src/config.cpp", [
+  ["    for (i=0; i<MAXJOYBUTTONSANDHATS; i++)\n    {\n        CONTROL_MapButton(ud.config.JoystickFunctions[i][0], i, 0, controldevice_joystick);\n        CONTROL_MapButton(ud.config.JoystickFunctions[i][1], i, 1,  controldevice_joystick);",
+   "    if (preset == 1 && ud.config.JoystickFunctions[CONTROLLER_BUTTON_B][0] == gamefunc_Crouch\n        && ud.config.JoystickFunctions[CONTROLLER_BUTTON_RIGHTSTICK][0] == gamefunc_Center_View)\n    {\n        ud.config.JoystickFunctions[CONTROLLER_BUTTON_B][0] = gamefunc_Center_View;\n        ud.config.JoystickFunctions[CONTROLLER_BUTTON_RIGHTSTICK][0] = gamefunc_Toggle_Crouch;\n    }\n\n    for (i=0; i<MAXJOYBUTTONSANDHATS; i++)\n    {\n        CONTROL_MapButton(ud.config.JoystickFunctions[i][0], i, 0, controldevice_joystick);\n        CONTROL_MapButton(ud.config.JoystickFunctions[i][1], i, 1,  controldevice_joystick);"],
 ])
