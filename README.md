@@ -2,6 +2,8 @@
 
 Experimental native webOS port of [EDuke32](https://www.eduke32.com/) for LG TVs, based on the [EDuke32 Mobile fork](https://github.com/emileb/eduke32_mobile). The OpenGL renderer (Polymost) runs through [GL4ES](https://github.com/ptitSeb/gl4es) on GLES2. This repository contains platform integration and build tooling only; no commercial game data is included.
 
+![EDuke32 running on an LG TV in 1920 × 1080](docs/screenshot.png)
+
 The earlier JFDuke3D port is still available, see [JFDUKE3D.md](JFDUKE3D.md).
 
 ## Status
@@ -57,4 +59,4 @@ The build pins the EDuke32 and GL4ES revisions, applies the checked webOS change
 
 ## License
 
-This project's build and launcher code is MIT-licensed. Upstream components keep their own licenses (including the Duke3D GPL and the Build engine license), which are included in the package. Original game data, trademarks and artwork are not included; the app icon is an original drawing. This is an unofficial community project.
+This project's build and launcher code is MIT-licensed. Upstream components keep their own licenses (including the Duke3D GPL and the Build engine license), which are included in the package. Original game data, trademarks and artwork are not included; the app icon is an original drawing. The screenshot shows Duke Nukem 3D, whose artwork belongs to its respective owners. This is an unofficial community project.
