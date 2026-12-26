@@ -48,13 +48,14 @@ cmake --build "$work/gl4es-build" -j "$(nproc)"
 "$cross"gcc -std=c99 -O2 -Wall -Wextra -Werror -c "$root/src/eduke-launcher.c" -o "$work/eduke-init.o"
 "$cross"gcc -std=c99 -O2 -Wall -Wextra -Werror -I"$WEBOS_SDL/include/SDL2" -c "$root/src/webos-controller.c" -o "$work/eduke-controller.o"
 "$cross"gcc -std=c99 -O2 -Wall -Wextra -Werror -funwind-tables -c "$root/src/eduke-poll-profile.c" -o "$work/eduke-poll-profile.o"
+"$cross"gcc -std=c99 -O2 -Wall -Wextra -Werror -I"$WEBOS_SDL/include/SDL2" -c "$root/src/webos-locale.c" -o "$work/eduke-locale.o"
 make -C "$upstream" -j"$(nproc)" eduke32 \
     CC="$cross"gcc CXX="$cross"g++ AR="$cross"ar RANLIB="$cross"ranlib STRIP= \
     PLATFORM=LINUX ARCH=armv7l NOASM=1 POLYMER=0 USE_OPENGL=1 \
     HAVE_GTK2=0 STARTUP_WINDOW=0 HAVE_FLAC=0 HAVE_VORBIS=0 HAVE_XMP=0 USE_LIBVPX=0 USE_MIMALLOC=0 \
     LTO=0 OPTLEVEL=2 OPTOPT= SDLCONFIG="bash $root/scripts/sdl2-config" PKG_CONFIG=false \
     CUSTOMOPT="-D_GNU_SOURCE -DUSE_GLES2" \
-    LDFLAGS="$work/eduke-init.o $work/eduke-controller.o $work/eduke-poll-profile.o -Wl,--export-dynamic-symbol=poll -Wl,--export-dynamic-symbol=wl_display_dispatch_queue -static-libgcc -static-libstdc++ -Wl,--disable-new-dtags,-rpath,'\$\$ORIGIN/lib' -Wl,-rpath-link,$WEBOS_SDL/lib -Wl,-rpath-link,$sysroot/usr/lib"
+    LDFLAGS="$work/eduke-init.o $work/eduke-controller.o $work/eduke-poll-profile.o $work/eduke-locale.o -Wl,--export-dynamic-symbol=poll -Wl,--export-dynamic-symbol=wl_display_dispatch_queue -static-libgcc -static-libstdc++ -Wl,--disable-new-dtags,-rpath,'\$\$ORIGIN/lib' -Wl,-rpath-link,$WEBOS_SDL/lib -Wl,-rpath-link,$sysroot/usr/lib"
 rm -rf "$stage"
 mkdir -p "$stage/lib" "$stage/licenses/eduke32" "$stage/licenses/gl4es"
 cp "$root/package/eduke-appinfo.json" "$stage/appinfo.json"
@@ -98,7 +99,7 @@ cp "$upstream/GNUmakefile" "$bundle/eduke32/"
 cp "$upstream/source/imgui/src/imgui_impl_opengl3.cpp" "$bundle/eduke32/source/imgui/src/"
 cp "$upstream/source/build/src/"{sdlayer,baselayer}.cpp "$bundle/eduke32/source/build/src/"
 cp "$upstream/source/build/include/baselayer.h" "$bundle/eduke32/source/build/include/"
-cp "$upstream/source/duke3d/src/"{config,game,screens,sounds}.cpp "$bundle/eduke32/source/duke3d/src/"
+cp "$upstream/source/duke3d/src/"{config,game,menus,premap,screens,sounds}.cpp "$upstream/source/duke3d/src/webos_locale_de.h" "$bundle/eduke32/source/duke3d/src/"
 cp "$upstream/source/build/src/"{polymost.cpp,polymost1Frag.glsl} "$bundle/eduke32/source/build/src/"
 cp "$upstream/source/build/include/webos_perf.h" "$bundle/eduke32/source/build/include/"
 git -C "$gl4es" archive HEAD | tar -xf - -C "$bundle/gl4es"

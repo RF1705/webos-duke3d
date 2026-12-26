@@ -508,3 +508,25 @@ patch_once("source/duke3d/src/config.cpp", [
   ["    for (i=0; i<MAXJOYBUTTONSANDHATS; i++)\n    {\n        CONTROL_MapButton(ud.config.JoystickFunctions[i][0], i, 0, controldevice_joystick);\n        CONTROL_MapButton(ud.config.JoystickFunctions[i][1], i, 1,  controldevice_joystick);",
    "    if (preset == 1 && ud.config.JoystickFunctions[CONTROLLER_BUTTON_B][0] == gamefunc_Crouch\n        && ud.config.JoystickFunctions[CONTROLLER_BUTTON_RIGHTSTICK][0] == gamefunc_Center_View)\n    {\n        ud.config.JoystickFunctions[CONTROLLER_BUTTON_B][0] = gamefunc_Center_View;\n        ud.config.JoystickFunctions[CONTROLLER_BUTTON_RIGHTSTICK][0] = gamefunc_Toggle_Crouch;\n    }\n\n    for (i=0; i<MAXJOYBUTTONSANDHATS; i++)\n    {\n        CONTROL_MapButton(ud.config.JoystickFunctions[i][0], i, 0, controldevice_joystick);\n        CONTROL_MapButton(ud.config.JoystickFunctions[i][1], i, 1,  controldevice_joystick);"],
 ])
+
+# Menu language: follow the TV unless another language is picked in the menu.
+# "Locale" from earlier builds is ignored, they always stored "en".
+(root / "source/duke3d/src/webos_locale_de.h").write_text(
+    (Path(__file__).resolve().parent.parent / "src/eduke-locale-de.h").read_text())
+patch_once("source/duke3d/src/config.cpp", [
+  ["#include \"_functio.h\"", "#include \"_functio.h\"\n#include \"webos_locale_de.h\"\nextern \"C\" int webos_ui_german(void);\n\nstatic const char *webos_tv_locale(void)\n{\n    static bool defined;\n    if (!defined)\n    {\n        defined = true;\n        LocalePtr_t const de = localeGetPtr(\"de\");\n        for (auto const &label : webos_german)\n            localeMaybeDefineMapping(de, label.en, label.de);\n    }\n    return webos_ui_german() ? \"de\" : \"en\";\n}"],
+  ["    if (ud.config.scripthandle < 0)\n        return -1;\n\n    char commmacro[]", "    localeSetCurrent(webos_tv_locale());\n\n    if (ud.config.scripthandle < 0)\n        return -1;\n\n    char commmacro[]"],
+  ["    char locale[64] = \"en\";\n    SCRIPT_GetString(ud.config.scripthandle, \"Misc\", \"Locale\", &locale[0]);\n    localeSetCurrent(locale);",
+   "    char locale[64] = \"auto\";\n    SCRIPT_GetString(ud.config.scripthandle, \"Misc\", \"WebOSLocale\", &locale[0]);\n    localeSetCurrent(Bstrcmp(locale, \"auto\") ? locale : webos_tv_locale());"],
+  ["    SCRIPT_PutString(ud.config.scripthandle, \"Misc\", \"Locale\", locale ? locale : \"en\");",
+   "    SCRIPT_PutString(ud.config.scripthandle, \"Misc\", \"WebOSLocale\", !locale || !Bstrcmp(locale, webos_tv_locale()) ? \"auto\" : locale);"],
+])
+patch_once("source/duke3d/src/menus.cpp", [
+  ["Bsprintf(tempbuf, \"Load last game:\\n\\\"%s\\\"\",", "Bsprintf(tempbuf, localeLookup(\"Load last game:\\n\\\"%s\\\"\"),"],
+  ["Bsprintf(tempbuf, \"Load game:\\n\\\"%s\\\"\",", "Bsprintf(tempbuf, localeLookup(\"Load game:\\n\\\"%s\\\"\"),"],
+  ["Bsprintf(tempbuf, \"Delete saved game:\\n\\\"%s\\\"?\",", "Bsprintf(tempbuf, localeLookup(\"Delete saved game:\\n\\\"%s\\\"?\"),"],
+  ["Bsprintf(tempbuf, \"to %s\", g_currentMenu == MENU_JOYSTICKAXIS ? M_JOYSTICKAXIS.title : entry->name);", "Bsprintf(tempbuf, localeLookup(\"to %s\"), localeLookup(g_currentMenu == MENU_JOYSTICKAXIS ? M_JOYSTICKAXIS.title : entry->name));"],
+])
+patch_once("source/duke3d/src/premap.cpp", [
+  ["Bsprintf(tempbuf, \"Loaded %d%% (%d/%d textures)\\n\",", "Bsprintf(tempbuf, localeLookup(\"Loaded %d%% (%d/%d textures)\\n\"),"],
+])

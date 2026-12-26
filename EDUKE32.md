@@ -8,9 +8,8 @@ Polymer is disabled. The initial workflow only uploads test artifacts; no releas
 - Existing original `DUKE3D.GRP` or `duke3d.grp`: `/media/developer/duke3d/`
 - Independent configuration and log: `/media/developer/eduke3d-state/`
 - Fullscreen desktop resolution; 1920x1080 fallback.
-- Back maps to Escape. SNES SDL recognition and player index 0 are wired;
-  exact gameplay mappings, Back pulse and LED behavior still need TV testing.
+- Back maps to Escape.
 
-No game data or high-resolution texture packs are bundled. This is a first
-cross-build experiment: neither GL4ES runtime compatibility nor frame rate
-has been validated on LG hardware. Build with `bash scripts/build-eduke.sh`.
+No game data or high-resolution texture packs are bundled. Build with
+`bash scripts/build-eduke.sh`. Installation, controls and test status are in
+[README.md](README.md).
