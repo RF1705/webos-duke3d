@@ -1,6 +1,6 @@
 # Experimental EDuke32 for webOS
 
-This branch is a separate ARM native application, not an upgrade to JFDuke3D.
+This is a separate ARM native application, not an upgrade to JFDuke3D.
 It uses the pinned EDuke32 Mobile fork with Polymost via GL4ES (GLES2).
 Polymer is disabled. The initial workflow only uploads test artifacts; no release.
 

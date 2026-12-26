@@ -46,7 +46,7 @@ The menu follows the TV's language: German on German TVs, English otherwise. Ano
 
 ## Build
 
-The EDuke32 sources are on the branch [`experimental/eduke32-fast-shader`](https://github.com/RF1705/webos-duke3d/tree/experimental/eduke32-fast-shader). Run the workflow above, or use a Linux x86_64 host with Git, GCC/G++, Make, CMake, Python 3, Node.js and the webOS CLI:
+Run the workflow above, or use a Linux x86_64 host with Git, GCC/G++, Make, CMake, Python 3, Node.js and the webOS CLI:
 
 ```sh
 npm install -g @webos-tools/cli
