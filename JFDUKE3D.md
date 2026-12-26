@@ -31,7 +31,7 @@ Previously purchased copies of Duke Nukem 3D: Atomic Edition (including GOG) and
 
 ## First device test
 
-1. Download the IPK from GitHub Releases (or a CI build artifact) and install it with webOS Device Manager or `ares-install --device <device> <file.ipk>`.
+1. Download the IPK from a run of [Build webOS IPK](https://github.com/RF1705/webos-duke3d/actions/workflows/build.yml) (GitHub login required) or build it yourself, and install it with webOS Device Manager or `ares-install --device <device> <file.ipk>`.
 2. On the TV, create `/media/developer/duke3d` and copy your own original `DUKE3D.GRP` (or `duke3d.grp`) into it.
 3. Launch the app. The build requests 1920 × 1080 by default; the actual fullscreen surface depends on the TV. Existing game settings take precedence. For diagnostics, inspect `/media/developer/duke3d/launcher.log` and `duke3d.log`, or `/media/developer/duke3d-state/` if the original data directory is not writable.
 4. To keep the game data on a mounted NAS, put its **absolute directory path** on the first line of `/media/developer/duke3d/data-directory.txt`. The state directory remains the working directory for settings and saves.

@@ -12,7 +12,7 @@ Tested on one rooted LG TV (OLED B1, MediaTek) in 1920 × 1080: picture, sound, 
 
 ## Download
 
-There is no EDuke32 release yet. Test builds are attached to the runs of [Build experimental EDuke32 webOS IPK](https://github.com/RF1705/webos-duke3d/actions/workflows/eduke32-experimental.yml) (a GitHub login is required to download them). The packages under [Releases](https://github.com/RF1705/webos-duke3d/releases) are JFDuke3D.
+Download the IPK from [Releases](https://github.com/RF1705/webos-duke3d/releases). Newer test builds are attached to the runs of [Build experimental EDuke32 webOS IPK](https://github.com/RF1705/webos-duke3d/actions/workflows/eduke32-experimental.yml) (a GitHub login is required to download them).
 
 ## Installation
 
