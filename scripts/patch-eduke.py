@@ -492,3 +492,12 @@ patch_once("source/duke3d/src/config.cpp", [
   ["    if (ud.setup.usejoystick)\n    {\n        for (int dummy=0; dummy<MAXJOYBUTTONSANDHATS; dummy++)",
    "    if (ud.setup.usejoystick)\n    {\n        SCRIPT_PutNumber(ud.config.scripthandle, \"Controls\", \"WebOSControllerPreset\", 1, FALSE, FALSE);\n        for (int dummy=0; dummy<MAXJOYBUTTONSANDHATS; dummy++)"],
 ])
+
+# Textures are still preloaded, but each progress screen waits for the GPU.
+# Redraw it four times a second instead of once per rendered frame.
+patch_once("source/duke3d/src/premap.cpp", [
+  ["    int i = 0;\n\n    while (cnt < g_precacheCount)", "    int i = 0;\n    uint32_t lastProgress = cacheStartTime;\n\n    while (cnt < g_precacheCount)"],
+  ["        if (cntDisplayed+(i&7) < cnt-(i&7) && engineFPSLimit(true))\n        {\n            int const percentComplete = min(100, tabledivide32(100 * cntDisplayed, g_precacheCount));\n            cntDisplayed = logapproach(cntDisplayed, cnt);\n            pctDisplayed = logapproach(pctDisplayed, percentComplete);\n",
+   "        if (cntDisplayed < cnt && timerGetTicks() - lastProgress >= 250)\n        {\n            cntDisplayed = cnt;\n            pctDisplayed = min(100, tabledivide32(100 * cntDisplayed, g_precacheCount));\n"],
+  ["            G_DoLoadScreen(tempbuf, pctDisplayed);\n", "            G_DoLoadScreen(tempbuf, pctDisplayed);\n            lastProgress = timerGetTicks();\n"],
+])
