@@ -249,6 +249,9 @@ static const struct { const char *en; const char *de; } labels[] = {
     {"START GAME", "SPIEL STARTEN"},
     {"NONE", "KEINE"},
     {"COOPERATIVE PLAY", "KOOP-MODUS"},
+#ifdef WEBOS_NNBUILD
+#include "nnbuild-labels.h"
+#endif
 };
 
 /* Used by EDuke32, which has its own label table. */

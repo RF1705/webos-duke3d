@@ -1,0 +1,36 @@
+name: Build NNBuild test webOS IPK
+on:
+  push:
+    branches: [experimental/nnbuild]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: nnbuild-test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake imagemagick
+          npm install -g @webos-tools/cli
+      - name: Check port scripts
+        run: |
+          bash -n scripts/build-nnbuild.sh
+          python3 -m py_compile scripts/patch-gl4es.py
+          gcc -std=c99 -Wall -Wextra -Werror -c src/nnbuild-launcher.c -o /tmp/nnbuild-launcher.o
+      - name: Cross-compile and package
+        run: bash scripts/build-nnbuild.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nnbuild-webos-test
+          path: dist-nnbuild/
+          if-no-files-found: error

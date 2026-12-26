@@ -1,0 +1,1353 @@
+diff --git a/source/build/include/baselayer.h b/source/build/include/baselayer.h
+index d1e79a6..97fe6be 100644
+--- a/source/build/include/baselayer.h
++++ b/source/build/include/baselayer.h
+@@ -337,6 +337,14 @@ enum
+     CONTROLLER_NO_DINPUT = 2,
+     CONTROLLER_NO_XINPUT = 4
+ };
++#ifdef WEBOS_PORT
++// Whether a controller works the menu (cursor keys, Enter and Escape) rather
++// than playing. Not set: the program is still starting, so it does.
++extern int32_t (*g_webosPadKeysWanted)(void);
++// Call at every frame that asks for text: the TV's keyboard is on the screen
++// from the first one until they stop.
++void webos_textEntry(void);
++#endif
+ int32_t initinput(void(*hotplugCallback)(void) = NULL);
+ void uninitinput(void);
+ void keySetCallback(void (*callback)(int32_t,int32_t));
+diff --git a/source/build/include/glbuild.h b/source/build/include/glbuild.h
+index 1ec5947..9bbe950 100644
+--- a/source/build/include/glbuild.h
++++ b/source/build/include/glbuild.h
+@@ -111,8 +111,14 @@ extern void buildgl_useShaderProgram(uint32_t shaderID);
+ 
+ #ifdef __EMSCRIPTEN__
+ constexpr GLint indexedTextureFormat = GL_R8;
++constexpr GLenum indexedPixelFormat = GL_RED;
++#elif defined WEBOS_PORT
++// OpenGL ES 2 has no one-channel red texture; the shaders read alpha instead.
++constexpr GLint indexedTextureFormat = GL_ALPHA;
++constexpr GLenum indexedPixelFormat = GL_ALPHA;
+ #else
+ constexpr GLint indexedTextureFormat = GL_RED;
++constexpr GLenum indexedPixelFormat = GL_RED;
+ #endif
+ 
+ extern void bind_2d_texture(GLuint texture, int filter);
+diff --git a/source/build/include/webos_polymost_frag.h b/source/build/include/webos_polymost_frag.h
+new file mode 100644
+index 0000000..e8d47f0
+--- /dev/null
++++ b/source/build/include/webos_polymost_frag.h
+@@ -0,0 +1,160 @@
++// Fragment shader for the webOS build (single-core Mali GPU at 1080p): same
++// uniforms and result as polymost1Frag.glsl, but optional features are skipped
++// with branches on uniforms instead of being computed and mixed away for every
++// pixel. Index textures are GL_ALPHA. Colours use mediump, coordinates highp.
++#pragma once
++
++static char const webosPolymostFrag[] = R"shader(
++//s_texture points to an indexed color texture
++uniform sampler2D s_texture;
++//s_palswap is the palette swap texture where u is the color index and v is the shade
++uniform sampler2D s_palswap;
++//s_palette is the base palette texture where u is the color index
++uniform sampler2D s_palette;
++
++#ifdef POLYMOST1_EXTENDED
++uniform sampler2D s_detail;
++uniform sampler2D s_glow;
++#endif
++
++//u_texturePosSize is the texture position & size packaged into a single vec4 as {pos.x, pos.y, size.x, size.y}
++uniform vec4 u_texturePosSize;
++uniform vec2 u_halfTexelSize;
++uniform vec2 u_palswapPos;
++uniform vec2 u_palswapSize;
++
++uniform vec2 u_clamp;
++
++uniform float u_shade;
++uniform vec2 u_numShades;
++uniform float u_visFactor;
++uniform float u_fogEnabled;
++
++uniform float u_useColorOnly;
++uniform float u_usePalette;
++uniform vec4 u_npotEmulation;
++uniform float u_shadeInterpolate;
++
++#ifdef POLYMOST1_EXTENDED
++uniform float u_useDetailMapping;
++uniform float u_useGlowMapping;
++#endif
++
++varying vec4 v_color;
++varying float v_distance;
++
++const float c_basepalScale = 255.0/256.0;
++const float c_basepalOffset = 0.5/256.0;
++
++uniform vec4 u_colorCorrection;
++
++//The fast variant covers plain indexed world surfaces, i.e. nearly every
++//pixel. Fixing these switches lets the compiler drop all the other paths.
++#ifdef WEBOS_FAST
++#define COLOR_ONLY 0.0
++#define USE_PALETTE 1.0
++#define NPOT_EMULATION 0.0
++#define SHADE_INTERPOLATE 0.0
++#else
++#define COLOR_ONLY u_useColorOnly
++#define USE_PALETTE u_usePalette
++#define NPOT_EMULATION u_npotEmulation.z
++#define SHADE_INTERPOLATE u_shadeInterpolate
++#endif
++
++void main()
++{
++    mediump vec4 color = vec4(1.0);
++    mediump float fullbright = 0.0;
++
++    if (COLOR_ONLY < 0.5)
++    {
++        vec2 newCoord = gl_TexCoord[0].xy;
++
++        if (NPOT_EMULATION > 0.5)
++        {
++            vec2 coord = USE_PALETTE > 0.5 ? newCoord.yx : newCoord;
++            float wrappedY = mod(coord.y, u_npotEmulation.y);
++            coord = vec2(floor(wrappedY)*u_npotEmulation.x+coord.x, floor(coord.y*u_npotEmulation.w)+wrappedY);
++            newCoord = USE_PALETTE > 0.5 ? coord.yx : coord;
++        }
++
++        if (USE_PALETTE > 0.5)
++        {
++            //indexed textures are GL_NEAREST without mipmaps, so no derivatives are needed at the wrap seam
++            vec2 texCoord = mix(fract(newCoord), clamp(newCoord, 0.0, 1.0), u_clamp);
++            texCoord = clamp(u_texturePosSize.zw*texCoord, u_halfTexelSize, u_texturePosSize.zw-u_halfTexelSize);
++            float index = texture2D(s_texture, u_texturePosSize.xy+texCoord).a;
++
++            float shade = clamp(u_shade+clamp(u_visFactor*v_distance-0.5*SHADE_INTERPOLATE, 0.0, u_numShades.x), 0.0, u_numShades.x-1.0);
++            float shadeRow = floor(shade);
++
++            //u_palswapPos and u_palswapSize lead to the texels' centers
++            float colorIndex = texture2D(s_palswap, vec2(index, shadeRow*u_numShades.y)*u_palswapSize+u_palswapPos).a * c_basepalScale + c_basepalOffset;
++            color = texture2D(s_palette, vec2(colorIndex, 0.0));
++            fullbright = color.a;
++
++            if (SHADE_INTERPOLATE > 0.5)
++            {
++                float nextRow = min(shadeRow+1.0, u_numShades.x-1.0);
++                float colorIndexNext = texture2D(s_palswap, vec2(index, nextRow*u_numShades.y)*u_palswapSize+u_palswapPos).a * c_basepalScale + c_basepalOffset;
++                color.rgb = mix(color.rgb, texture2D(s_palette, vec2(colorIndexNext, 0.0)).rgb, shade-shadeRow);
++            }
++
++            color.a = 1.0-floor(index);
++        }
++        else
++        {
++#ifdef GL_ARB_shader_texture_lod
++            vec2 texCoord = mix(fract(newCoord.xy), clamp(newCoord.xy, 0.0, 1.0), u_clamp);
++            texCoord = clamp(u_texturePosSize.zw*texCoord, u_halfTexelSize, u_texturePosSize.zw-u_halfTexelSize);
++            color = texture2DGradARB(s_texture, u_texturePosSize.xy+texCoord, dFdx(gl_TexCoord[0].xy), dFdy(gl_TexCoord[0].xy));
++#else
++            vec2 transitionBlend = fwidth(floor(newCoord.xy));
++            transitionBlend = fwidth(transitionBlend)+transitionBlend;
++            vec2 texCoord = mix(mix(fract(newCoord.xy), abs(1.0-mod(newCoord.xy+1.0, 2.0)), transitionBlend), clamp(newCoord.xy, 0.0, 1.0), u_clamp);
++            texCoord = clamp(u_texturePosSize.zw*texCoord, u_halfTexelSize, u_texturePosSize.zw-u_halfTexelSize);
++            color = texture2D(s_texture, u_texturePosSize.xy+texCoord);
++#endif
++        }
++
++#ifdef POLYMOST1_EXTENDED
++        if (u_useDetailMapping > 0.5)
++        {
++            mediump vec4 detailColor = texture2D(s_detail, gl_TexCoord[3].xy);
++            color.rgb *= mix(vec3(1.0), 2.0*detailColor.rgb, detailColor.a);
++        }
++#endif
++    }
++
++    color.rgb *= mix(v_color.rgb, vec3(1.0), fullbright);
++
++    if (u_fogEnabled > 0.5)
++    {
++        float fogFactor = clamp((gl_Fog.end-gl_FogFragCoord)*gl_Fog.scale, fullbright, 1.0);
++        color.rgb = mix(gl_Fog.color.rgb, color.rgb, fogFactor);
++    }
++
++#ifdef POLYMOST1_EXTENDED
++    if (u_useGlowMapping > 0.5 && COLOR_ONLY < 0.5)
++    {
++        mediump vec4 glowColor = texture2D(s_glow, gl_TexCoord[4].xy);
++        color.rgb = mix(color.rgb, glowColor.rgb, glowColor.a);
++    }
++#endif
++
++    color.a *= v_color.a;
++
++#ifndef WEBOS_FAST
++    //gamma/contrast/saturation menu settings; neutral by default
++    if (u_colorCorrection.x != 1.0 || u_colorCorrection.y != 1.0 || u_colorCorrection.z != 1.0)
++    {
++        vec3 c = color.rgb*u_colorCorrection.z + dot(color.rgb, vec3(0.2126, 0.7152, 0.0722))*(1.0-u_colorCorrection.z);
++        c = c*u_colorCorrection.y + 0.5*(1.0-u_colorCorrection.y)*color.a;
++        color.rgb = c + (u_colorCorrection.x-1.0)*color.a;
++    }
++#endif
++
++    gl_FragData[0] = color;
++}
++)shader";
+diff --git a/source/build/src/baselayer.cpp b/source/build/src/baselayer.cpp
+index ad75d87..66d575d 100644
+--- a/source/build/src/baselayer.cpp
++++ b/source/build/src/baselayer.cpp
+@@ -791,6 +791,12 @@ void fill_glinfo(void)
+     glinfo.bgra = glinfo.texcompr = 0;
+ #endif
+ 
++#ifdef WEBOS_PORT
++    // GL4ES names these, but OpenGL ES 2 has nothing to back them with.
++    glinfo.texcompr = glinfo.samplerobjects = glinfo.bufferstorage = glinfo.sync = 0;
++    glinfo.depthclamp = glinfo.debugoutput = 0;
++#endif
++
+ # ifdef DYNAMIC_GLEXT
+     if (glinfo.texcompr && (!glCompressedTexImage2D || !glGetCompressedTexImage))
+     {
+diff --git a/source/build/src/glbuild.cpp b/source/build/src/glbuild.cpp
+index 9a34857..7290163 100644
+--- a/source/build/src/glbuild.cpp
++++ b/source/build/src/glbuild.cpp
+@@ -83,6 +83,10 @@ template <typename T> static bool buildgl_loadFramebufferProc(T &proc, char cons
+ 
+ bool buildgl_canUseBackbuffer(void)
+ {
++#ifdef WEBOS_PORT
++    // The picture always has the TV's size, so nothing needs to be scaled.
++    return false;
++#endif
+     if (fbo.checked)
+         return fbo.usable;
+ 
+@@ -236,12 +240,45 @@ static void APIENTRY buildgl_bindFramebufferEXT(GLenum target, GLuint framebuffe
+         driverBindFramebufferEXT(target, framebuffer);
+ }
+ 
++#ifdef WEBOS_PORT
++// Desktop OpenGL comes from GL4ES, which translates it to OpenGL ES 2. It is
++// set up here, once SDL's context is current.
++static void *buildgl_webosGetProcAddress(const char *name)
++{
++    static void *library;
++
++    if (!library)
++    {
++        library = dlopen("libGL4ES.so", RTLD_LAZY | RTLD_LOCAL);
++        if (!library)
++        {
++            LOG_F(ERROR, "GL4ES load failed: %s", dlerror());
++            return nullptr;
++        }
++
++        auto const initialize = (void (*)(void))dlsym(library, "initialize_gl4es");
++        if (!initialize)
++        {
++            LOG_F(ERROR, "GL4ES initializer missing");
++            dlclose(library);
++            library = nullptr;
++            return nullptr;
++        }
++        initialize();
++    }
++
++    return dlsym(library, name);
++}
++#endif
++
+ // What glad loads the OpenGL functions through. A new context: the functions
+ // above are looked up again too.
+ void *buildgl_getProcAddress(const char *name)
+ {
+ #ifdef __EMSCRIPTEN__
+     void *const proc = buildgl_webGetProcAddress(name);
++#elif defined WEBOS_PORT
++    void *const proc = buildgl_webosGetProcAddress(name);
+ #else
+     void *const proc = SDL_GL_GetProcAddress(name);
+ #endif
+diff --git a/source/build/src/glsurface.cpp b/source/build/src/glsurface.cpp
+index cf8b348..7cb092a 100644
+--- a/source/build/src/glsurface.cpp
++++ b/source/build/src/glsurface.cpp
+@@ -111,7 +111,7 @@ bool glsurface_initialize(vec2_t bufferResolution)
+     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, 1);
+     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+-    glTexImage2D(GL_TEXTURE_2D, 0, indexedTextureFormat, bufferRes.x, bufferRes.y, 0, GL_RED, GL_UNSIGNED_BYTE, 0);
++    glTexImage2D(GL_TEXTURE_2D, 0, indexedTextureFormat, bufferRes.x, bufferRes.y, 0, indexedPixelFormat, GL_UNSIGNED_BYTE, 0);
+ 
+     glsurface_setPalette(curpalettefaded);
+ 
+@@ -147,8 +147,14 @@ bool glsurface_initialize(vec2_t bufferResolution)
+          void main()\n\
+          {\n\
+              vec4 color = texture2D(s_texture, v_texCoord.xy);\n\
+-             color.r = c_paletteScale * color.r + c_paletteOffset;\n\
+-             color.rgb = texture2D(s_palette, color.rg).rgb;\n\
++             float index = c_paletteScale * color."
++#ifdef WEBOS_PORT
++                                                    "a"
++#else
++                                                    "r"
++#endif
++                                                    " + c_paletteOffset;\n\
++             color = vec4(texture2D(s_palette, vec2(index, 0.0)).rgb, 1.0);\n\
+              \n\
+              // DEBUG \n\
+              //color = texture2D(s_palette, v_texCoord.xy);\n\
+@@ -262,7 +268,7 @@ void glsurface_blitBuffer()
+         glUniform4f(colorCorrectionLoc, g_glColorCorrection.x, g_glColorCorrection.y, g_glColorCorrection.z, g_glColorCorrection.w);
+ 
+     buildgl_activeTexture(GL_TEXTURE0);
+-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, bufferRes.x, bufferRes.y, GL_RED, GL_UNSIGNED_BYTE, (void*) buffer);
++    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, bufferRes.x, bufferRes.y, indexedPixelFormat, GL_UNSIGNED_BYTE, (void*) buffer);
+ 
+     glDrawArrays(GL_TRIANGLE_STRIP,
+                  0,
+diff --git a/source/build/src/polymost.cpp b/source/build/src/polymost.cpp
+index 8ceb909..9b159a4 100644
+--- a/source/build/src/polymost.cpp
++++ b/source/build/src/polymost.cpp
+@@ -22,6 +22,9 @@ Ken Silverman's official web site: http://www.advsys.net/ken
+ #include "colmatch.h"
+ #include "texcache.h"
+ #include "hash.h"
++#ifdef WEBOS_PORT
++# include <string>
++#endif
+ 
+ #ifdef POLYMOST2
+ int32_t r_enablepolymost2 = 0;
+@@ -44,7 +47,11 @@ int32_t r_parallaxskyclamping = 1;
+ int32_t r_parallaxskypanning = 1;
+ int32_t r_polygonmode;     // 0:GL_FILL,1:GL_LINE,2:GL_POINT //FUK
+ int32_t r_polymostDebug;
++#ifdef WEBOS_PORT
++int32_t r_shadeinterpolate = 0;   // one shade row for a pixel instead of two blended ones
++#else
+ int32_t r_shadeinterpolate = 1;
++#endif
+ int32_t r_skyzbufferhack;
+ int32_t r_useindexedcolortextures = 1;
+ int32_t r_usenewshading = 4;
+@@ -161,8 +168,13 @@ int32_t gltexfiltermode = TEXFILTER_OFF;
+ int32_t glusetexcompr = 2;
+ int32_t glusetexcache = 0, glusememcache = 0;
+ #else
++#ifdef WEBOS_PORT
++int32_t glusetexcompr = 0;
++int32_t glusetexcache = 0, glusememcache = 0;
++#else
+ int32_t glusetexcompr = 1;
+ int32_t glusetexcache = 2, glusememcache = 1;
++#endif
+ #ifndef __EMSCRIPTEN__
+ static int32_t lastglpolygonmode = 0; //FUK
+ #endif
+@@ -515,8 +527,31 @@ static GLuint polymost2_compileShader(GLenum shaderType, const char *source)
+     return polymost_compileShader(shaderType, 1, &source);
+ }
+ 
++#ifdef WEBOS_PORT
++# include "webos_polymost_frag.h"
++
++// The plain program with every optional feature compiled out, for the indexed
++// surfaces that make up nearly the whole picture. Left as soon as a feature is
++// switched on; the next draw that can use it goes back to it.
++static GLuint webosFastShaderProgramID;
++static GLuint webos_compileFragment(bool extended, bool fast)
++{
++    const char *const sources[] = { "#version 100\nprecision highp int;\nprecision highp float;\n"
++                                    "#extension GL_ARB_shader_texture_lod : enable\n",
++                                    extended ? "#define POLYMOST1_EXTENDED\n" : "", fast ? "#define WEBOS_FAST\n" : "",
++                                    webosPolymostFrag };
++    std::string joined;
++    for (auto const source : sources)
++        joined += source;
++    return polymost2_compileShader(GL_FRAGMENT_SHADER, joined.c_str());
++}
++#endif
++
+ static GLuint polymost_compileFragment(bool extended)
+ {
++#ifdef WEBOS_PORT
++    return webos_compileFragment(extended, false);
++#else
+ #ifdef __EMSCRIPTEN__
+     // The legacy GL translator prepends its declarations, so the browser
+     // shader uses GLSL ES 1.00 and implicit derivatives for tile sampling.
+@@ -557,6 +592,7 @@ vec4 sampleTile(vec2 coord)
+ 
+     const char *const sources[] = { preamble, extended ? "#define POLYMOST1_EXTENDED\n" : "", polymost1Frag, sample };
+     return polymost_compileShader(GL_FRAGMENT_SHADER, ARRAY_SIZE(sources), sources);
++#endif
+ }
+ 
+ void polymost_glreset()
+@@ -633,21 +669,29 @@ static void Polymost_DetermineTextureFormatSupport(void);
+ // reset vertex pointers to polymost default
+ void polymost_resetVertexPointers()
+ {
++#ifdef WEBOS_PORT
++    // OpenGL ES 2 reads the vertices straight from memory: uploading each small
++    // polygon to a buffer object first only makes the driver wait.
++    buildgl_bindBuffer(GL_ARRAY_BUFFER, 0);
++    GLvoid const *const verts = drawpolyVerts, *const coords = drawpolyVerts + 3;
++#else
+     buildgl_bindBuffer(GL_ARRAY_BUFFER, drawpolyVertsID);
++    GLvoid const *const verts = nullptr, *const coords = (GLvoid const *)(3 * sizeof(float));
++#endif
+ 
+-    glVertexPointer(3, GL_FLOAT, 5 * sizeof(float), 0);
+-    glTexCoordPointer(2, GL_FLOAT, 5 * sizeof(float), (GLvoid*)(3 * sizeof(float)));
++    glVertexPointer(3, GL_FLOAT, 5 * sizeof(float), verts);
++    glTexCoordPointer(2, GL_FLOAT, 5 * sizeof(float), coords);
+ 
+ #ifdef USE_GLEXT
+     if (r_detailmapping)
+     {
+         glClientActiveTexture(GL_TEXTURE3);
+-        glTexCoordPointer(2, GL_FLOAT, 5 * sizeof(float), (GLvoid*)(3 * sizeof(float)));
++        glTexCoordPointer(2, GL_FLOAT, 5 * sizeof(float), coords);
+     }
+     if (r_glowmapping)
+     {
+         glClientActiveTexture(GL_TEXTURE4);
+-        glTexCoordPointer(2, GL_FLOAT, 5 * sizeof(float), (GLvoid*)(3 * sizeof(float)));
++        glTexCoordPointer(2, GL_FLOAT, 5 * sizeof(float), coords);
+     }
+     glClientActiveTexture(GL_TEXTURE0);
+ #endif
+@@ -745,6 +789,27 @@ static void polymost_setCurrentShaderProgram(uint32_t programID)
+     glUniform4f(polymost1ColorCorrectionLoc, g_glColorCorrection.x, g_glColorCorrection.y, g_glColorCorrection.z, g_glColorCorrection.w);
+ }
+ 
++#ifdef WEBOS_PORT
++static void webos_selectProgram(bool allowFast)
++{
++    if (!webosFastShaderProgramID || !gl.currentShaderProgramID || gl.currentShaderProgramID != polymost1CurrentShaderProgramID)
++        return;
++
++    bool const extended = polymost1UseDetailMapping != 0.f || polymost1UseGlowMapping != 0.f;
++    bool const fast = !extended && polymost1UsePalette == 1.f && polymost1UseColorOnly == 0.f
++                   && polymost1NPOTEmulation.z == 0.f && polymost1ShadeInterpolate == 0.f
++                   && g_glColorCorrection.x == 1.f && g_glColorCorrection.y == 1.f && g_glColorCorrection.z == 1.f;
++
++    if (fast)
++    {
++        if (allowFast && polymost1CurrentShaderProgramID != webosFastShaderProgramID)
++            polymost_setCurrentShaderProgram(webosFastShaderProgramID);
++    }
++    else if (polymost1CurrentShaderProgramID == webosFastShaderProgramID)
++        polymost_setCurrentShaderProgram(extended ? polymost1ExtendedShaderProgramID : polymost1BasicShaderProgramID);
++}
++#endif
++
+ void polymost_setColorCorrection(vec4f_t const &colorCorrection)
+ {
+     if (!gl.currentShaderProgramID || gl.currentShaderProgramID != polymost1CurrentShaderProgramID)
+@@ -892,6 +957,9 @@ void polymost_useColorOnly(char useColorOnly)
+ 
+     polymost1UseColorOnly = useColorOnly;
+     glUniform1f(polymost1UseColorOnlyLoc, polymost1UseColorOnly);
++#ifdef WEBOS_PORT
++    webos_selectProgram(false);
++#endif
+ }
+ 
+ void polymost_usePaletteIndexing(char usePaletteIndexing)
+@@ -901,6 +969,9 @@ void polymost_usePaletteIndexing(char usePaletteIndexing)
+ 
+     polymost1UsePalette = usePaletteIndexing;
+     glUniform1f(polymost1UsePaletteLoc, polymost1UsePalette);
++#ifdef WEBOS_PORT
++    webos_selectProgram(false);
++#endif
+ }
+ 
+ void polymost_useDetailMapping(char useDetailMapping)
+@@ -934,6 +1005,9 @@ void polymost_npotEmulation(char npotEmulation, float factor, float xOffset)
+ 
+     polymost1NPOTEmulation = { xOffset, factor, (float)npotEmulation, 1.f/factor };
+     glUniform4f(polymost1NPOTEmulationLoc, polymost1NPOTEmulation.x, polymost1NPOTEmulation.y, polymost1NPOTEmulation.z, polymost1NPOTEmulation.w);
++#ifdef WEBOS_PORT
++    webos_selectProgram(false);
++#endif
+ }
+ 
+ void polymost_shadeInterpolate(int32_t shadeInterpolate)
+@@ -943,6 +1017,9 @@ void polymost_shadeInterpolate(int32_t shadeInterpolate)
+ 
+     polymost1ShadeInterpolate = shadeInterpolate;
+     glUniform1f(polymost1ShadeInterpolateLoc, polymost1ShadeInterpolate);
++#ifdef WEBOS_PORT
++    webos_selectProgram(false);
++#endif
+ }
+ 
+ static void polymost_bindPth(pthtyp const * const pPth)
+@@ -1063,7 +1140,10 @@ bool polymost_glinit()
+     //POGOTODO: require a max texture size >= 2048
+     tilesheetSize = glinfo.maxTextureSize;
+ 
+-#if defined __EMSCRIPTEN__
++#if defined WEBOS_PORT
++    // The GPU copies the whole sheet for each tile put into it.
++    tilesheetSize = min(tilesheetSize, 2048);
++#elif defined __EMSCRIPTEN__
+     tilesheetSize = min(tilesheetSize, 4096);
+ #elif (defined _MSC_VER) || (!defined BITNESS64)
+     if (tilesheetSize > 8192)
+@@ -1249,6 +1329,24 @@ bool polymost_glinit()
+         glDetachShader(polymost1BasicShaderProgramID, polymost1BasicFragmentShaderID);
+ #endif
+ 
++#ifdef WEBOS_PORT
++        webosFastShaderProgramID = glCreateProgram();
++        GLuint const fastFragmentShaderID = webos_compileFragment(false, true);
++        glAttachShader(webosFastShaderProgramID, polymost1BasicVertexShaderID);
++        glAttachShader(webosFastShaderProgramID, fastFragmentShaderID);
++        glLinkProgram(webosFastShaderProgramID);
++        GLint fastLinked = GL_FALSE;
++        glGetProgramiv(webosFastShaderProgramID, GL_LINK_STATUS, &fastLinked);
++        glDetachShader(webosFastShaderProgramID, polymost1BasicVertexShaderID);
++        glDetachShader(webosFastShaderProgramID, fastFragmentShaderID);
++        glDeleteShader(fastFragmentShaderID);
++        if (!fastLinked)
++        {
++            glDeleteProgram(webosFastShaderProgramID);
++            webosFastShaderProgramID = 0;
++        }
++        fprintf(stderr, "[webOS shader] fast program %s\n", fastLinked ? "ready" : "unavailable, using the basic program");
++#endif
+     }
+ 
+     // GL spec says glDeleteShader() on a shader attached to a program or on a value of 0 are both fine.
+@@ -1275,6 +1373,15 @@ bool polymost_glinit()
+     glUniform1i(polymost1DetailSamplerLoc, 3);
+     glUniform1i(polymost1GlowSamplerLoc, 4);
+     polymost_setPalswapSize();
++#ifdef WEBOS_PORT
++    if (webosFastShaderProgramID)
++    {
++        polymost_setCurrentShaderProgram(webosFastShaderProgramID);
++        glUniform1i(polymost1TexSamplerLoc, 0);
++        glUniform1i(polymost1PalSwapSamplerLoc, 1);
++        glUniform1i(polymost1PaletteSamplerLoc, 2);
++    }
++#endif
+     polymost_setCurrentShaderProgram(polymost1BasicShaderProgramID);
+     glUniform1i(polymost1TexSamplerLoc, 0);
+     glUniform1i(polymost1PalSwapSamplerLoc, 1);
+@@ -1573,7 +1680,7 @@ static void resizeglcheck(void)
+     m[2][0] = 2.f * ghoriz2 * gstang / fxdimen;
+     m[2][1] = 2.f * (ghoriz2 * gctang + ghorizcorrect) / fydimen;
+     m[2][3] = 1.f;
+-#ifdef __EMSCRIPTEN__
++#if defined __EMSCRIPTEN__ || defined WEBOS_PORT
+     // Not every browser can clamp depth (EXT_depth_clamp). An infinite far
+     // plane keeps parallax skies visible beyond the desktop far plane.
+     m[2][2] = 1.f;
+@@ -1999,14 +2106,19 @@ void uploadtextureindexed(int32_t doalloc, vec2_t offset, vec2_t siz, intptr_t t
+         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
+         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
++#ifdef WEBOS_PORT
++        // No mipmaps and no way to say so: the texture would be incomplete.
++        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
++#else
+         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
++#endif
+         glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, 1.f);
+ 
+-        glTexImage2D(GL_TEXTURE_2D, 0, indexedTextureFormat, siz.y, siz.x, 0, GL_RED, GL_UNSIGNED_BYTE, (void*) tile);
++        glTexImage2D(GL_TEXTURE_2D, 0, indexedTextureFormat, siz.y, siz.x, 0, indexedPixelFormat, GL_UNSIGNED_BYTE, (void*) tile);
+     }
+     else
+     {
+-        glTexSubImage2D(GL_TEXTURE_2D, 0, offset.x, offset.y, siz.y, siz.x, GL_RED, GL_UNSIGNED_BYTE, (void*) tile);
++        glTexSubImage2D(GL_TEXTURE_2D, 0, offset.x, offset.y, siz.y, siz.x, indexedPixelFormat, GL_UNSIGNED_BYTE, (void*) tile);
+     }
+ }
+ 
+@@ -2082,7 +2194,7 @@ void uploadpalswap(int32_t palookupnum)
+         glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, 1.f);
+         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+-        glTexImage2D(GL_TEXTURE_2D, 0, indexedTextureFormat, PALSWAP_TEXTURE_SIZE, PALSWAP_TEXTURE_SIZE, 0, GL_RED, GL_UNSIGNED_BYTE, NULL);
++        glTexImage2D(GL_TEXTURE_2D, 0, indexedTextureFormat, PALSWAP_TEXTURE_SIZE, PALSWAP_TEXTURE_SIZE, 0, indexedPixelFormat, GL_UNSIGNED_BYTE, NULL);
+     }
+ 
+     int32_t column = palookupnum%(PALSWAP_TEXTURE_SIZE/256);
+@@ -2099,9 +2211,9 @@ void uploadpalswap(int32_t palookupnum)
+     if (rowHeight > numshades)
+     {
+         static char blackPixels256[256] = {0};
+-        glTexSubImage2D(GL_TEXTURE_2D, 0, 256*column, rowOffset+numshades, 256, 1, GL_RED, GL_UNSIGNED_BYTE, blackPixels256);
++        glTexSubImage2D(GL_TEXTURE_2D, 0, 256*column, rowOffset+numshades, 256, 1, indexedPixelFormat, GL_UNSIGNED_BYTE, blackPixels256);
+     }
+-    glTexSubImage2D(GL_TEXTURE_2D, 0, 256*column, rowOffset, 256, numshades, GL_RED, GL_UNSIGNED_BYTE, palookup[palookupnum]);
++    glTexSubImage2D(GL_TEXTURE_2D, 0, 256*column, rowOffset, 256, numshades, indexedPixelFormat, GL_UNSIGNED_BYTE, palookup[palookupnum]);
+ }
+ 
+ 
+@@ -3290,6 +3402,12 @@ static void polymost_flatskyrender(vec2f_t const* const dpxy, int32_t const n, i
+ 
+ void polymost_startBufferedDrawing(int nn)
+ {
++#ifdef WEBOS_PORT
++    // Every batch starts at the beginning of the array it is drawn from.
++    UNREFERENCED_PARAMETER(nn);
++    return;
++#endif
++
+     if (nn * 5 + drawpolyVertsOffset > (drawpolyVertsSubBufferIndex + 1) * drawpolyVertsBufferLength)
+     {
+         if (persistentStreamBuffer)
+@@ -3337,6 +3455,25 @@ extern "C" int nnb_web_drawPoly(unsigned buffer, int mode, int first, int count,
+ 
+ void polymost_finishBufferedDrawing(int mode)
+ {
++#ifdef WEBOS_PORT
++    webos_selectProgram(true);
++    if (kexColorsEnabled)
++    {
++        glColorPointer(4, GL_FLOAT, 0, kexColors);
++        glEnableClientState(GL_COLOR_ARRAY);
++    }
++    // polymost_resetVertexPointers() points at the array the vertices are in.
++    glDrawArrays(mode, 0, drawpolyVertsCnt);
++    if (kexColorsEnabled)
++    {
++        glDisableClientState(GL_COLOR_ARRAY);
++        glColor4f(kexCurColor[0], kexCurColor[1], kexCurColor[2], kexCurColor[3]);
++        kexColorsEnabled = 0;
++    }
++    drawpolyVertsCnt = 0;
++    return;
++#endif
++
+     // The shared drawpoly VBO pointers stay valid across polygons. Model and
+     // voxel renderers restore them when they return, while a stream-buffer
+     // reallocation restores them in polymost_startBufferedDrawing(). Repeating
+@@ -8431,7 +8568,11 @@ int32_t polymost_lintersect(int32_t x1, int32_t y1, int32_t x2, int32_t y2,
+ #define TSPR_OFFSET_FACTOR2 (1.f - (1.f/2048.f))
+ #define TSPR_DEPTH_OFFSET_WALL(x) (x * r_spritedepthmul)
+ #define TSPR_DEPTH_OFFSET_FLOOR(x) (x * r_spritedepthmul)
++#ifdef WEBOS_PORT
++#define TSPR_BASE_DEPTH (1.0008f)
++#else
+ #define TSPR_BASE_DEPTH (1.0001f)
++#endif
+ 
+ float r_spritedepth = TSPR_BASE_DEPTH;
+ float r_spritedepthmul = (1.f/8.f);
+diff --git a/source/build/src/sdlayer.cpp b/source/build/src/sdlayer.cpp
+index c1155d1..aec002a 100644
+--- a/source/build/src/sdlayer.cpp
++++ b/source/build/src/sdlayer.cpp
+@@ -2,6 +2,11 @@
+ // Use SDL 1.2 or 2.0 from http://www.libsdl.org
+ 
+ #include <signal.h>
++#ifdef WEBOS_PORT
++extern "C" int webos_nnbuild_prepare(int *, char ***);
++extern "C" void webos_controller_hints(void);
++extern "C" void webos_controller_mappings(void);
++#endif
+ 
+ #include "a.h"
+ #include "build.h"
+@@ -715,6 +720,11 @@ int SDL_main(int argc, char *argv[])
+ int main(int argc, char *argv[])
+ #endif
+ {
++#ifdef WEBOS_PORT
++    if (webos_nnbuild_prepare(&argc, &argv))
++        return 1;
++    webos_controller_hints();
++#endif
+ #ifdef _WIN32
+     char * argvbuf;
+     int    argc = windowsGetCommandLine(&argvbuf);
+@@ -1183,8 +1193,133 @@ error:
+ 
+ static int numjoysticks;
+ 
++#ifdef WEBOS_PORT
++int32_t (*g_webosPadKeysWanted)(void);
++
++// The menus know only the keyboard. While one is open (or a title or bonus
++// screen), controller buttons and the left stick press its keys instead of
++// their game functions. Start is Escape at any time.
++static struct
++{
++    SDL_Scancode key;    // held down by this button, or SDL_SCANCODE_UNKNOWN
++    uint32_t     repeat; // when a held cursor key moves on again
++} webosPadKeys[SDL_CONTROLLER_BUTTON_MAX + 4];
++
++static void webos_pushKey(SDL_Scancode const key, bool const down, bool const repeat = false)
++{
++    SDL_Event ev = {};
++    ev.type = down ? SDL_KEYDOWN : SDL_KEYUP;
++    ev.key.state = down ? SDL_PRESSED : SDL_RELEASED;
++    ev.key.repeat = repeat;
++    ev.key.keysym.scancode = key;
++    ev.key.keysym.sym = SDL_GetKeyFromScancode(key);
++    SDL_PushEvent(&ev);
++}
++
++static bool webos_padRepeats(SDL_Scancode const key)
++{
++    return key == SDL_SCANCODE_UP || key == SDL_SCANCODE_DOWN || key == SDL_SCANCODE_LEFT || key == SDL_SCANCODE_RIGHT
++        || key == SDL_SCANCODE_PAGEUP || key == SDL_SCANCODE_PAGEDOWN;
++}
++
++// True: the button was used as a key, so the game must not see it.
++static bool webos_padKey(int const button, bool const down)
++{
++    auto &held = webosPadKeys[button];
++
++    if (!down)
++    {
++        if (held.key == SDL_SCANCODE_UNKNOWN)
++            return false;
++        webos_pushKey(held.key, false);
++        held.key = SDL_SCANCODE_UNKNOWN;
++        return true;
++    }
++
++    if (held.key != SDL_SCANCODE_UNKNOWN)
++        return true;
++
++    if (button != SDL_CONTROLLER_BUTTON_START && g_webosPadKeysWanted && !g_webosPadKeysWanted())
++        return false;
++
++    switch (button)
++    {
++        case SDL_CONTROLLER_BUTTON_A:             held.key = SDL_SCANCODE_RETURN; break;
++        case SDL_CONTROLLER_BUTTON_B:
++        case SDL_CONTROLLER_BUTTON_START:         held.key = SDL_SCANCODE_ESCAPE; break;
++        case SDL_CONTROLLER_BUTTON_X:             held.key = SDL_SCANCODE_TAB; break;
++        case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:  held.key = SDL_SCANCODE_PAGEUP; break;
++        case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: held.key = SDL_SCANCODE_PAGEDOWN; break;
++        case SDL_CONTROLLER_BUTTON_DPAD_UP:
++        case SDL_CONTROLLER_BUTTON_MAX + 0:       held.key = SDL_SCANCODE_UP; break;
++        case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
++        case SDL_CONTROLLER_BUTTON_MAX + 1:       held.key = SDL_SCANCODE_DOWN; break;
++        case SDL_CONTROLLER_BUTTON_DPAD_LEFT:
++        case SDL_CONTROLLER_BUTTON_MAX + 2:       held.key = SDL_SCANCODE_LEFT; break;
++        case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:
++        case SDL_CONTROLLER_BUTTON_MAX + 3:       held.key = SDL_SCANCODE_RIGHT; break;
++        default: return false;
++    }
++
++    held.repeat = SDL_GetTicks() + 400;
++    webos_pushKey(held.key, true);
++    return true;
++}
++
++static uint32_t webosTextEntry;
++
++void webos_textEntry(void)
++{
++    if (!webosTextEntry && !SDL_IsTextInputActive())
++        SDL_StartTextInput();
++    webosTextEntry = SDL_GetTicks() | 1;
++}
++
++static void webos_updatePadKeys(void)
++{
++    if (webosTextEntry && SDL_TICKS_PASSED(SDL_GetTicks(), webosTextEntry + 300))
++    {
++        webosTextEntry = 0;
++        SDL_StopTextInput();
++    }
++
++    if (joystick.isGameController && joystick.pAxis && joystick.numAxes > SDL_CONTROLLER_AXIS_LEFTY)
++    {
++        int const x = joystick.pAxis[SDL_CONTROLLER_AXIS_LEFTX], y = joystick.pAxis[SDL_CONTROLLER_AXIS_LEFTY];
++        bool const vertical = klabs(y) >= klabs(x);
++        for (int i = 0; i < 4; ++i)
++        {
++            int const push = i < 2 ? (vertical ? (i ? y : -y) : 0) : (vertical ? 0 : (i & 1 ? x : -x));
++            bool const held = webosPadKeys[SDL_CONTROLLER_BUTTON_MAX + i].key != SDL_SCANCODE_UNKNOWN;
++            // Pushed most of the way to begin, let go of at a third of it.
++            webos_padKey(SDL_CONTROLLER_BUTTON_MAX + i, push > (held ? 11000 : 20000));
++        }
++    }
++
++    uint32_t const now = SDL_GetTicks();
++    for (auto &held : webosPadKeys)
++        if (held.key != SDL_SCANCODE_UNKNOWN && webos_padRepeats(held.key) && SDL_TICKS_PASSED(now, held.repeat))
++        {
++            held.repeat = now + 90;
++            webos_pushKey(held.key, true, true);
++        }
++}
++
++static void webos_releasePadKeys(void)
++{
++    for (int i = 0; i < (int)ARRAY_SIZE(webosPadKeys); ++i)
++        webos_padKey(i, false);
++}
++#endif
++
+ void joyScanDevices()
+ {
++#ifdef WEBOS_PORT
++    webos_releasePadKeys();
++#endif
++#ifdef WEBOS_PORT
++    webos_controller_mappings();
++#endif
+     inputdevices &= ~DEV_JOYSTICK;
+ 
+ #if SDL_MAJOR_VERSION >= 2
+@@ -1226,6 +1361,9 @@ void joyScanDevices()
+         {
+             if ((controller = SDL_GameControllerOpen(i)))
+             {
++#ifdef WEBOS_PORT
++                SDL_GameControllerSetPlayerIndex(controller, 0);
++#endif
+ #if SDL_VERSION_ATLEAST(2, 0, 14)
+                 if (EDUKE32_SDL_LINKED_PREREQ(linked, 2, 0, 14))
+                     Bsnprintf(name, sizeof(name), "%s [%s]", SDL_GameControllerName(controller), SDL_GameControllerGetSerial(controller));
+@@ -1731,9 +1869,17 @@ void videoGetModes(int display)
+     validmodecnt = 0;
+ 
+     // do fullscreen modes first
++#ifdef WEBOS_PORT
++    // The TV shows one mode, and the picture always fills it.
++    for (i = 0; i < 1; i++)
++    {
++        if (SDL_GetDesktopDisplayMode(display, &dispmode))
++            break;
++#else
+     for (i = 0; i < SDL_GetNumDisplayModes(display); i++)
+     {
+         SDL_GetDisplayMode(display, i, &dispmode);
++#endif
+ 
+         if (!SDL_CHECKMODE(dispmode.w, dispmode.h) ||
+             (maxrefreshfreq && (dispmode.refresh_rate > maxrefreshfreq)))
+@@ -1754,6 +1900,7 @@ void videoGetModes(int display)
+ 
+     SDL_CHECKFSMODES(maxx, maxy);
+ 
++#ifndef WEBOS_PORT
+     // add windowed modes next
+     // SDL sorts display modes largest to smallest, so we can just compare with mode 0
+     // to make sure we aren't adding modes that are larger than the actual screen res
+@@ -1784,6 +1931,7 @@ void videoGetModes(int display)
+         SDL_ADDMODE(mode.x, mode.y, 32, canBeFullscreen);
+ #endif
+     }
++#endif
+ 
+     qsort((void *)validmode, validmodecnt, sizeof(struct validmode_t), &sortmodes);
+ 
+@@ -1800,6 +1948,14 @@ int32_t videoCheckMode(int32_t *x, int32_t *y, int32_t c, int32_t fs, int32_t fo
+ 
+     videoGetModes();
+ 
++#ifdef WEBOS_PORT
++    if (validmodecnt)
++    {
++        *x = validmode[0].xdim;
++        *y = validmode[0].ydim;
++    }
++#endif
++
+     if (c>8
+ #ifdef USE_OPENGL
+             && nogl
+@@ -2061,7 +2217,11 @@ extern "C" EMSCRIPTEN_KEEPALIVE void nnb_web_menu_pointer(double u, double v, in
+ #endif
+ 
+ # if defined USE_OPENGL && !defined __EMSCRIPTEN__
++#ifdef WEBOS_PORT
++static bool sdlayer_canScalePicture(void) { return true; }   // it has the screen's size already
++#else
+ static bool sdlayer_canScalePicture(void) { return nogl || buildgl_canUseBackbuffer(); }
++#endif
+ 
+ // Full screen, the window covers the whole screen. A picture of another size is
+ // drawn into a framebuffer of its own, and scaled to the window when it is
+@@ -2404,6 +2564,11 @@ int32_t videoSetMode(int32_t x, int32_t y, int32_t c, int32_t fs)
+               { SDL_GL_STENCIL_SIZE, 1 },
+               { SDL_GL_ACCELERATED_VISUAL, 1 },
+               { SDL_GL_DEPTH_SIZE, 24 },
++#ifdef WEBOS_PORT
++              { SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES },
++              { SDL_GL_CONTEXT_MAJOR_VERSION, 2 },
++              { SDL_GL_CONTEXT_MINOR_VERSION, 0 },
++#endif
+ #ifdef __EMSCRIPTEN__
+               { SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES },
+               { SDL_GL_CONTEXT_MAJOR_VERSION, 3 },
+@@ -2467,6 +2632,17 @@ int32_t videoSetMode(int32_t x, int32_t y, int32_t c, int32_t fs)
+ #endif
+ 
+         engineSetupImGui();
++
++#ifdef WEBOS_PORT
++        {
++            int depth = 0, width = 0, height = 0;
++            SDL_GL_GetAttribute(SDL_GL_DEPTH_SIZE, &depth);
++            SDL_GL_GetDrawableSize(sdl_window, &width, &height);
++            fprintf(stderr, "[webOS video] %s, %s; window %dx%d, depth %d bits, display %.2f Hz\n",
++                    (char const *)glGetString(GL_RENDERER), (char const *)glGetString(GL_VERSION), width, height, depth,
++                    (double)desktopmode.refresh_rate);
++        }
++#endif
+     }
+     else
+ #endif  // defined USE_OPENGL
+@@ -2637,6 +2813,71 @@ void videoEndDrawing(void)
+ extern "C" void AndroidDrawControls();
+ #endif
+ 
++#ifdef WEBOS_PORT
++// A line in the log every two seconds: frame rate, slowest frame, time in the
++// buffer swap, and what one frame costs the CPU to submit and the GPU to draw.
++static struct
++{
++    uint64_t sampleStart, lastFrame, frameMax, swap, swapMax, firstClear, submit, render;
++    unsigned frames;
++    PFNGLCLEARPROC clear;
++} webosPerf;
++
++static void APIENTRY webos_perfClear(GLbitfield mask)
++{
++    webosPerf.clear(mask);
++    // The first clear waits for a free buffer; the frame's own work starts after it.
++    if (!webosPerf.firstClear)
++        webosPerf.firstClear = SDL_GetPerformanceCounter();
++}
++
++static void webos_swapWindow(void)
++{
++    uint64_t const freq = SDL_GetPerformanceFrequency();
++
++    if (glClear != &webos_perfClear)
++    {
++        webosPerf.clear = glClear;
++        glClear = &webos_perfClear;
++    }
++
++    uint64_t start = SDL_GetPerformanceCounter();
++    if (!webosPerf.sampleStart)
++        webosPerf.sampleStart = start;
++    bool const report = start - webosPerf.sampleStart >= 2 * freq;
++
++    if (report && webosPerf.firstClear)
++    {
++        webosPerf.submit = start - webosPerf.firstClear;
++        glFinish();
++        start = SDL_GetPerformanceCounter();
++        webosPerf.render = start - webosPerf.firstClear;
++    }
++
++    SDL_GL_SwapWindow(sdl_window);
++
++    uint64_t const now = SDL_GetPerformanceCounter();
++    webosPerf.swap += now - start;
++    webosPerf.swapMax = max(webosPerf.swapMax, now - start);
++    if (webosPerf.lastFrame)
++        webosPerf.frameMax = max(webosPerf.frameMax, now - webosPerf.lastFrame);
++    webosPerf.lastFrame = now;
++    webosPerf.firstClear = 0;
++    ++webosPerf.frames;
++
++    if (report)
++    {
++        double const ms = 1000.0 / freq;
++        fprintf(stderr, "[webOS perf] fps=%.1f frame_max=%.1fms swap=%.1fms swap_max=%.1fms submit=%.1fms render_total=%.1fms\n",
++                (double)webosPerf.frames * freq / (now - webosPerf.sampleStart), webosPerf.frameMax * ms,
++                webosPerf.swap * ms / webosPerf.frames, webosPerf.swapMax * ms, webosPerf.submit * ms, webosPerf.render * ms);
++        webosPerf.sampleStart = now;
++        webosPerf.frames = 0;
++        webosPerf.swap = webosPerf.swapMax = webosPerf.frameMax = 0;
++    }
++}
++#endif
++
+ void videoShowFrame(int32_t w)
+ {
+     UNREFERENCED_PARAMETER(w);
+@@ -2717,7 +2958,11 @@ void videoShowFrame(int32_t w)
+             buildgl_presentBackbuffer(0, 0, xres, yres, xres, yres);
+ #endif
+ #if SDL_MAJOR_VERSION >= 2
++#ifdef WEBOS_PORT
++            webos_swapWindow();
++#else
+             SDL_GL_SwapWindow(sdl_window);
++#endif
+             buildgl_rebindBackbuffer();
+ # ifndef __EMSCRIPTEN__
+             sdlayer_updateBackbuffer();
+@@ -3187,6 +3432,14 @@ int32_t handleevents_sdlcommon(SDL_Event *ev)
+             fallthrough__;
+         case SDL_CONTROLLERBUTTONDOWN:
+         case SDL_CONTROLLERBUTTONUP:
++#endif
++#ifdef WEBOS_PORT
++            if (appactive && ev->jbutton.button < SDL_CONTROLLER_BUTTON_MAX && joystick.isGameController
++                && webos_padKey(ev->jbutton.button, ev->jbutton.state == SDL_PRESSED))
++            {
++                joystick.bits &= ~(1 << ev->jbutton.button);
++                break;
++            }
+ #endif
+             if (appactive && ev->jbutton.button < joystick.numButtons)
+             {
+@@ -3321,7 +3574,13 @@ int32_t handleevents_pollsdl(void)
+                     break;
+                 }
+ #endif
++#ifdef WEBOS_PORT
++                // The remote's Back key is the menu key.
++                auto const sc = ev.key.keysym.scancode == SDL_SCANCODE_WEBOS_BACK || ev.key.keysym.scancode == SDL_SCANCODE_AC_BACK
++                              ? SDL_SCANCODE_ESCAPE : ev.key.keysym.scancode;
++#else
+                 auto const &sc = ev.key.keysym.scancode;
++#endif
+ 
+                 // Alt+Enter: a window or the full screen. The game does not get
+                 // this Enter, which would choose the menu's entry as well.
+@@ -3760,6 +4019,9 @@ int32_t handleevents(void)
+     }
+ 
+     rv = handleevents_pollsdl();
++#ifdef WEBOS_PORT
++    webos_updatePadKeys();
++#endif
+ 
+     inputchecked = 0;
+     timerUpdateClock();
+diff --git a/source/build/src/voxmodel.cpp b/source/build/src/voxmodel.cpp
+index 0791de4..5f7f598 100644
+--- a/source/build/src/voxmodel.cpp
++++ b/source/build/src/voxmodel.cpp
+@@ -59,7 +59,7 @@ uint32_t gloadtex_indexed(const int32_t *picbuf, int32_t xsiz, int32_t ysiz)
+     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+     glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, 1.f);
+ 
+-    glTexImage2D(GL_TEXTURE_2D, 0, indexedTextureFormat, ysiz, xsiz, 0, GL_RED, GL_UNSIGNED_BYTE, (char *) pic2);
++    glTexImage2D(GL_TEXTURE_2D, 0, indexedTextureFormat, ysiz, xsiz, 0, indexedPixelFormat, GL_UNSIGNED_BYTE, (char *) pic2);
+ 
+     Xfree(pic2);
+ 
+diff --git a/source/imgui/src/imgui_impl_opengl3.cpp b/source/imgui/src/imgui_impl_opengl3.cpp
+index 6348b01..202f1d0 100644
+--- a/source/imgui/src/imgui_impl_opengl3.cpp
++++ b/source/imgui/src/imgui_impl_opengl3.cpp
+@@ -149,7 +149,13 @@
+ #endif
+ 
+ // GL includes
+-#if defined(IMGUI_IMPL_OPENGL_ES2)
++#ifdef WEBOS_PORT
++// webOS: the engine's OpenGL functions (GL4ES) with ImGui's OpenGL ES 2 path.
++#define IMGUI_IMPL_OPENGL_ES2
++#include "glad/glad.h"
++#undef GL_UNPACK_ROW_LENGTH
++#undef GL_CLIP_ORIGIN
++#elif defined(IMGUI_IMPL_OPENGL_ES2)
+ #if (defined(__APPLE__) && (TARGET_OS_IOS || TARGET_OS_TV))
+ #include <OpenGLES/ES2/gl.h>    // Use GL ES 2
+ #else
+@@ -332,6 +338,9 @@ bool    ImGui_ImplOpenGL3_Init(const char* glsl_version)
+     // GLES 2
+     bd->GlVersion = 200;
+     bd->GlProfileIsES2 = true;
++#ifdef WEBOS_PORT
++    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &bd->MaxTextureSize);
++#endif
+     IM_UNUSED(gl_version_str);
+ #else
+     // Desktop or GLES 3
+diff --git a/source/nnbuild/src/config.cpp b/source/nnbuild/src/config.cpp
+index 02b0aca..39cd2b1 100644
+--- a/source/nnbuild/src/config.cpp
++++ b/source/nnbuild/src/config.cpp
+@@ -326,9 +326,15 @@ void CONFIG_SetDefaults(void)
+     // JBF 20031211
+ 
+     ud.config.scripthandle = -1;
++#ifdef WEBOS_PORT
++    ud.config.ScreenWidth = 1920;
++    ud.config.ScreenHeight = 1080;
++    ud.config.ScreenMode = 1;
++#else
+     ud.config.ScreenWidth = 1024;
+     ud.config.ScreenHeight = 768;
+     ud.config.ScreenMode = 0;
++#endif
+     ud.config.ScreenBPP = NNB_DEFAULT_SCREEN_BPP;
+ #ifdef __EMSCRIPTEN__
+     // The web build draws a small picture and lets the page scale it up.
+@@ -359,7 +365,11 @@ void CONFIG_SetDefaults(void)
+     ud.config.NumChannels = 2;
+     ud.config.NumVoices = 96;
+     //ud.config.ReverseStereo = 0;
++#ifdef WEBOS_PORT
++    ud.auto_run = 0;
++#else
+     ud.auto_run = 1;
++#endif
+     //ud.config.SmoothInput = 0;
+     ud.config.SoundToggle = 1;
+     //ud.config.CheckForUpdates = 0;
+@@ -400,7 +410,11 @@ void CONFIG_SetDefaults(void)
+     ud.weaponsway = 1;
+     ud.weaponswitch = 3;	// new+empty
+     ud.angleinterpolation = 0;
++#ifdef WEBOS_PORT
++    ud.config.UseJoystick = 1;
++#else
+     ud.config.UseJoystick = 0;
++#endif
+     ud.config.UseMouse = 1;
+     ud.config.VoiceToggle = 5; // bitfield, 1 = local, 2 = dummy, 4 = other players in DM
+     ud.display_bonus_screen = 1;
+@@ -520,6 +534,37 @@ void CONFIG_SetDefaults(void)
+         ud.config.JoystickAnalogueSaturate[i] = DEFAULTJOYSTICKANALOGUESATURATE;
+         ud.config.JoystickAnalogueAxes[i] = i < (int)ARRAY_SIZE(stickdefaults) ? CONFIG_AnalogNameToNum(stickdefaults[i]) : -1;
+     }
++#ifdef WEBOS_PORT
++    // The layout of the EDuke32 build for the TV.
++    static struct { int button; char const *function; } const buttondefaults[] =
++    {
++        { CONTROLLER_BUTTON_A, "Jump" },
++        { CONTROLLER_BUTTON_B, "Center_View" },
++        { CONTROLLER_BUTTON_X, "Open" },
++        { CONTROLLER_BUTTON_Y, "Quick_Kick" },
++        { CONTROLLER_BUTTON_BACK, "Map" },
++        { CONTROLLER_BUTTON_LEFTSTICK, "AutoRun" },
++        { CONTROLLER_BUTTON_RIGHTSTICK, "Toggle_Crouch" },
++        { CONTROLLER_BUTTON_LEFTSHOULDER, "Previous_Weapon" },
++        { CONTROLLER_BUTTON_RIGHTSHOULDER, "Next_Weapon" },
++        { CONTROLLER_BUTTON_DPAD_UP, "Inventory" },
++        { CONTROLLER_BUTTON_DPAD_DOWN, "MedKit" },
++        { CONTROLLER_BUTTON_DPAD_LEFT, "Inventory_Left" },
++        { CONTROLLER_BUTTON_DPAD_RIGHT, "Inventory_Right" },
++    };
++    for (auto const &def : buttondefaults)
++        ud.config.JoystickFunctions[def.button][0] = CONFIG_FunctionNameToNum(def.function);
++
++    ud.config.JoystickDigitalFunctions[CONTROLLER_AXIS_TRIGGERLEFT][1]  = CONFIG_FunctionNameToNum("Run");
++    ud.config.JoystickDigitalFunctions[CONTROLLER_AXIS_TRIGGERRIGHT][1] = CONFIG_FunctionNameToNum("Fire");
++
++    for (int i = CONTROLLER_AXIS_LEFTX; i <= CONTROLLER_AXIS_RIGHTY; i++)
++    {
++        ud.config.JoystickAnalogueDead[i] = 1250;
++        ud.config.JoystickAnalogueSaturate[i] = 9688;
++    }
++    ud.config.JoystickAnalogueScale[CONTROLLER_AXIS_RIGHTX] = ud.config.JoystickAnalogueScale[CONTROLLER_AXIS_RIGHTY] = 61440;
++#endif
+ #else
+     for (int i = 0; i < MAXJOYBUTTONSANDHATS; i++)
+     {
+diff --git a/source/nnbuild/src/funct.h b/source/nnbuild/src/funct.h
+index 7d6017c..27cde6b 100644
+--- a/source/nnbuild/src/funct.h
++++ b/source/nnbuild/src/funct.h
+@@ -98,6 +98,10 @@ extern void ChangeToMenu(int cm);
+ extern void G_ResetWorldInterpolations(void);
+ extern int G_LoadPlayer(int spot, bool keepInterpolation = false);
+ extern int G_SavePlayer(int spot);
++#ifdef WEBOS_PORT
++// The label in the language of the TV, or the text itself.
++extern "C" const char *webos_tr(const char *text);
++#endif
+ extern int menutext_(int x,int y,int s,int p,const char *t,int bits);
+ #define menutext(x,y,s,p,t) menutext_(x,y,s,p,OSD_StripColors(menutextbuf,t),10+16)
+ extern void M_DisplayMenus(void);
+diff --git a/source/nnbuild/src/game.cpp b/source/nnbuild/src/game.cpp
+index dfc2c86..c0d6aa6 100644
+--- a/source/nnbuild/src/game.cpp
++++ b/source/nnbuild/src/game.cpp
+@@ -1584,6 +1584,11 @@ int32_t G_PrintGameText(int32_t f, int32_t tile, int32_t x, int32_t y, const cha
+     if (t == NULL)
+         return -1;
+ 
++#ifdef WEBOS_PORT
++    if (tile == STARTALPHANUM)
++        t = webos_tr(t);
++#endif
++
+     // Ion Fury: its own size, its letters' own widths (no fixed-width digits),
+     // and its own space (MEDFONT_XSPACE: 8).
+     bool const fury = FURY && tile == STARTALPHANUM && !(o & 256);
+@@ -2523,6 +2528,10 @@ int _EnterText(int small,int x,int y,char *t,int dalen,int c)
+     char ch;
+     int i;
+ 
++#ifdef WEBOS_PORT
++    webos_textEntry();
++#endif
++
+     while ((ch = KB_GetCh()) != 0 || (ud.gm&MODE_MENU && (MOUSE_GetButtons()&M_RIGHTBUTTON)))
+     {
+         if (ch == asc_BackSpace)
+@@ -11209,6 +11218,9 @@ int Duke_app_main(int32_t argc, char const* const* argv)
+     // A finger points in the menus (the web page's touch controls ask this).
+     g_mousePointerWanted = [](void) -> int32_t { return (ud.gm & MODE_MENU) != 0 && !(ud.gm & MODE_TYPE); };
+     g_saveSettings = [](void) { CONFIG_WriteSetup(CONFIG_WRITE_AGAIN); };
++#ifdef WEBOS_PORT
++    g_webosPadKeysWanted = [](void) -> int32_t { return !(ud.gm & MODE_GAME) || (ud.gm & (MODE_MENU | MODE_TYPE | MODE_EOL)); };
++#endif
+ 
+     CONTROL_JoystickEnabled = (ud.config.UseJoystick && CONTROL_JoyPresent);
+     CONTROL_MouseEnabled = (ud.config.UseMouse && CONTROL_MousePresent);
+diff --git a/source/nnbuild/src/gameselect.cpp b/source/nnbuild/src/gameselect.cpp
+index a4643a6..f5f7e19 100644
+--- a/source/nnbuild/src/gameselect.cpp
++++ b/source/nnbuild/src/gameselect.cpp
+@@ -1769,7 +1769,7 @@ static void gs_choose(int argc, char const * const * argv)
+ 
+     const char *const name = gs_gameName(sel);
+     const char *dir = gs_inferredDataDir[0] ? gs_inferredDataDir : gameDirs[sel];
+-#ifdef __EMSCRIPTEN__
++#if defined __EMSCRIPTEN__ || defined WEBOS_PORT
+     // The web page starts the program in the folder it keeps between visits
+     // (settings, saved games). The data file may lie outside that folder and
+     // is named by its full path, so the program stays where it was started.
+diff --git a/source/nnbuild/src/menus.cpp b/source/nnbuild/src/menus.cpp
+index bc9ae11..14a94f5 100644
+--- a/source/nnbuild/src/menus.cpp
++++ b/source/nnbuild/src/menus.cpp
+@@ -254,8 +254,11 @@ static int Menu_HitAt(vec2_t const pos)
+ // Menu text in Ion Fury is drawn at the script's menu origin (Menu_GameText,
+ // menutext_). The small "minitext" lines must be too, or they sit above the
+ // rows they belong to.
+-static inline int Menu_MiniText(int const x, int const y, char const *const t, int const s, int const p, int const sb)
++static inline int Menu_MiniText(int const x, int const y, char const *t, int const s, int const p, int const sb)
+ {
++#ifdef WEBOS_PORT
++    t = webos_tr(t);
++#endif
+     return minitext_(FURY ? Menu_ApplyScriptOriginX(x) : x, FURY ? Menu_ApplyScriptOriginY(y) : y, t, s, p, sb);
+ }
+ #undef minitextshade
+@@ -487,6 +490,9 @@ static void Menu_ReadProbeInput(void)
+     CONTROL_GetInput(&minfo);
+     // With a pointer on screen, moving the mouse points; it does not step
+     // through the items as well.
++#ifdef WEBOS_PORT
++    minfo.dz = 0;   // the stick presses the cursor keys (sdlayer.cpp)
++#endif
+     mi += (Menu_PointerShown() ? 0 : minfo.mousey) + minfo.dz;
+     mii += minfo.mousex;
+ }
+@@ -623,6 +629,9 @@ int menutext_(int x,int y,int s,int p,const char *t,int bits, bool centerAtMenuM
+         return x;
+ 
+     t = NNBJS_MenuText(t);
++#ifdef WEBOS_PORT
++    t = webos_tr(t);
++#endif
+ 
+     if (p == 0)
+     {
+@@ -3609,7 +3618,11 @@ cheat_for_port_credits2:
+ 
+         case MENU_MAIN:
+         {
++#ifdef WEBOS_PORT
++            bool const hasEditor = false;   // needs a mouse and a keyboard
++#else
+             bool const hasEditor = !FURY && MapEditor_CanOpen();
++#endif
+             c = FURY ? FURY_TOP_MENU_X : (320>>1);
+             if (!FURY)
+             {
+@@ -6470,6 +6483,14 @@ cheat_for_port_credits2:
+ 
+                 if (x == 1)
+                 {
++#ifdef WEBOS_PORT
++                    // A controller has no letters: name it after the level.
++                    if (ud.savegame[g_currentMenu-360][0] == 0)
++                    {
++                        auto const level = g_mapInfo[ud.volume_number * MAXLEVELS + ud.level_number].name;
++                        Bsnprintf(ud.savegame[g_currentMenu-360], 20, "%s", level && level[0] ? level : G_MapDisplayName(currentboardfilename));
++                    }
++#endif
+                     if (ud.savegame[g_currentMenu-360][0] == 0)
+                     {
+                         KB_FlushKeyboardQueue();
+diff --git a/source/nnbuild/src/player.cpp b/source/nnbuild/src/player.cpp
+index 6e07c0f..146bb77 100644
+--- a/source/nnbuild/src/player.cpp
++++ b/source/nnbuild/src/player.cpp
+@@ -2253,6 +2253,11 @@ void P_GetInput(int snum, bool uncapped)
+     else
+     {
+         tempInput.q16avel = fix16_sadd(tempInput.q16avel, NNB_MouseFixed(info.mousex, 32));
++#ifdef WEBOS_PORT
++        // The stick that turns and looks, which nothing read here: the speeds
++        // of EDuke32 for one tick.
++        tempInput.q16avel = fix16_sadd(tempInput.q16avel, NNB_ScaleInput(info.dyaw, 65536 * 64, 32767));
++#endif
+     }
+ 
+     if (g_myAimMode)
+@@ -2261,6 +2266,9 @@ void P_GetInput(int snum, bool uncapped)
+         tempInput.fvel = -(info.mousey >> 3);
+ 
+     if (ud.mouseflip) tempInput.q16horz = -tempInput.q16horz;
++#ifdef WEBOS_PORT
++    tempInput.q16horz = fix16_ssub(tempInput.q16horz, NNB_ScaleInput(info.dpitch, 65536 * 16, 32767));
++#endif
+ 
+ 
+     if (running)
+diff --git a/source/nnbuild/src/premap.cpp b/source/nnbuild/src/premap.cpp
+index 8db04f0..aa2e268 100644
+--- a/source/nnbuild/src/premap.cpp
++++ b/source/nnbuild/src/premap.cpp
+@@ -516,7 +516,12 @@ void G_CacheMapData(void)
+     int cnt = 0;
+     int i = 0;
+     uint32_t const texturesStarted = timerGetTicks();
++#ifdef WEBOS_PORT
++    // Each progress screen waits for the GPU: draw it four times a second.
++    nnb_loadprogress_t progress{ texturesStarted - 250, 250 };
++#else
+     nnb_loadprogress_t progress{ texturesStarted - 50, 50 };
++#endif
+ 
+     while (cnt < g_precacheCount)
+     {
+@@ -552,7 +557,11 @@ void G_CacheMapData(void)
+             progress.update(cnt, g_precacheCount, timerGetTicks, [&](int pct) {
+                 if (numplayers > 1)
+                     G_LoadMeter("Loading textures", cnt, g_precacheCount, texturesStarted);
++#ifdef WEBOS_PORT
++                Bsprintf(tempbuf, webos_tr("Loaded %d%% (%d/%d textures)\n"), pct, cnt, g_precacheCount);
++#else
+                 Bsprintf(tempbuf, "Loaded %d%% (%d/%d textures)\n", pct, cnt, g_precacheCount);
++#endif
+                 G_DoLoadScreen(numplayers > 1 ? "" : tempbuf, pct);
+             }, numplayers > 1 && cnt == g_precacheCount);
+         }
