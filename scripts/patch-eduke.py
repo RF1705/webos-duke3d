@@ -323,3 +323,22 @@ for old, new in [
         raise SystemExit("EDuke32 GL trace anchor mismatch: " + old[:100])
     text = text.replace(old, new, 1)
 p.write_text(text)
+
+# Cheaper per-pixel work for the single-core Mali GPU, still at 1080p: skip
+# unused shader features and sample one shade row instead of blending two.
+# r_shadeinterpolate can be turned back on in the console.
+p = root / "source/build/src/polymost1Frag.glsl"
+old_shader = p.read_text()
+new_shader = (Path(__file__).resolve().parent.parent / "src/eduke-polymost1Frag.glsl").read_text()
+def shader_uniforms(source):
+    return sorted(line.strip() for line in source.splitlines() if line.startswith("uniform "))
+if new_shader != old_shader:
+    if "transitionBlend" not in old_shader or shader_uniforms(old_shader) != shader_uniforms(new_shader):
+        raise SystemExit("EDuke32 fragment shader does not match the webOS replacement")
+    p.write_text(new_shader)
+p = root / "source/build/src/polymost.cpp"
+text = p.read_text()
+old = "int32_t r_shadeinterpolate = 1;"
+if text.count(old) != 1:
+    raise SystemExit("EDuke32 shade interpolation anchor mismatch")
+p.write_text(text.replace(old, "int32_t r_shadeinterpolate = 0;", 1))

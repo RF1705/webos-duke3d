@@ -99,7 +99,7 @@ cp "$upstream/source/imgui/src/imgui_impl_opengl3.cpp" "$bundle/eduke32/source/i
 cp "$upstream/source/build/src/"{sdlayer,baselayer}.cpp "$bundle/eduke32/source/build/src/"
 cp "$upstream/source/build/include/baselayer.h" "$bundle/eduke32/source/build/include/"
 cp "$upstream/source/duke3d/src/"{config,game,screens,sounds}.cpp "$bundle/eduke32/source/duke3d/src/"
-cp "$upstream/source/build/src/polymost.cpp" "$bundle/eduke32/source/build/src/"
+cp "$upstream/source/build/src/"{polymost.cpp,polymost1Frag.glsl} "$bundle/eduke32/source/build/src/"
 cp "$upstream/source/build/include/webos_perf.h" "$bundle/eduke32/source/build/include/"
 git -C "$gl4es" archive HEAD | tar -xf - -C "$bundle/gl4es"
 cp "$gl4es/src/glx/hardext.c" "$bundle/gl4es/src/glx/"
