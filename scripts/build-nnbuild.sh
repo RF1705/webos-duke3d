@@ -49,7 +49,7 @@ cmake -S "$gl4es" -B "$work/gl4es-build" \
 cmake --build "$work/gl4es-build" -j "$(nproc)"
 "$cross"gcc -std=c99 -O2 -Wall -Wextra -Werror -c "$root/src/nnbuild-launcher.c" -o "$work/nnbuild-init.o"
 "$cross"gcc -std=c99 -O2 -Wall -Wextra -Werror -I"$WEBOS_SDL/include/SDL2" -c "$root/src/webos-controller.c" -o "$work/nnbuild-controller.o"
-"$cross"gcc -std=c99 -O2 -Wall -Wextra -Werror -DWEBOS_NNBUILD -I"$WEBOS_SDL/include/SDL2" -c "$root/src/webos-locale.c" -o "$work/nnbuild-locale.o"
+"$cross"gcc -std=c99 -O2 -Wall -Wextra -Werror -I"$WEBOS_SDL/include/SDL2" -c "$root/src/webos-locale.c" -o "$work/nnbuild-locale.o"
 rm -f "$upstream/nnbuild"
 make -C "$upstream" -j"$(nproc)" nnbuild obj=obj-arm \
     CC="$cross"gcc CXX="$cross"g++ AR="$cross"ar RANLIB="$cross"ranlib STRIP= \
