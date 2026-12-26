@@ -55,31 +55,45 @@ const float c_basepalOffset = 0.5/256.0;
 
 uniform vec4 u_colorCorrection;
 
+//The fast variant covers plain indexed world surfaces, i.e. nearly every
+//pixel. Fixing these switches lets the compiler drop all the other paths.
+#ifdef WEBOS_FAST
+#define COLOR_ONLY 0.0
+#define USE_PALETTE 1.0
+#define NPOT_EMULATION 0.0
+#define SHADE_INTERPOLATE 0.0
+#else
+#define COLOR_ONLY u_useColorOnly
+#define USE_PALETTE u_usePalette
+#define NPOT_EMULATION u_npotEmulation.z
+#define SHADE_INTERPOLATE u_shadeInterpolate
+#endif
+
 void main()
 {
     mediump vec4 color = vec4(1.0);
     mediump float fullbright = 0.0;
 
-    if (u_useColorOnly < 0.5)
+    if (COLOR_ONLY < 0.5)
     {
         vec2 newCoord = gl_TexCoord[0].xy;
 
-        if (u_npotEmulation.z > 0.5)
+        if (NPOT_EMULATION > 0.5)
         {
-            vec2 coord = u_usePalette > 0.5 ? newCoord.yx : newCoord;
+            vec2 coord = USE_PALETTE > 0.5 ? newCoord.yx : newCoord;
             float wrappedY = mod(coord.y, u_npotEmulation.y);
             coord = vec2(floor(wrappedY)*u_npotEmulation.x+coord.x, floor(coord.y*u_npotEmulation.w)+wrappedY);
-            newCoord = u_usePalette > 0.5 ? coord.yx : coord;
+            newCoord = USE_PALETTE > 0.5 ? coord.yx : coord;
         }
 
-        if (u_usePalette > 0.5)
+        if (USE_PALETTE > 0.5)
         {
             //indexed textures are GL_NEAREST without mipmaps, so no derivatives are needed at the wrap seam
             vec2 texCoord = mix(fract(newCoord), clamp(newCoord, 0.0, 1.0), u_clamp);
             texCoord = clamp(u_texturePosSize.zw*texCoord, u_halfTexelSize, u_texturePosSize.zw-u_halfTexelSize);
             float index = texture2D(s_texture, u_texturePosSize.xy+texCoord).a;
 
-            float shade = clamp(u_shade+clamp(u_visFactor*v_distance-0.5*u_shadeInterpolate, 0.0, u_numShades.x), 0.0, u_numShades.x-1.0);
+            float shade = clamp(u_shade+clamp(u_visFactor*v_distance-0.5*SHADE_INTERPOLATE, 0.0, u_numShades.x), 0.0, u_numShades.x-1.0);
             float shadeRow = floor(shade);
             vec2 palswapBase = u_palswapPos + vec2(0.2/2048.0, 0.2/2048.0);
 
@@ -87,7 +101,7 @@ void main()
             color = texture2D(s_palette, vec2(colorIndex, 0.0));
             fullbright = color.a;
 
-            if (u_shadeInterpolate > 0.5)
+            if (SHADE_INTERPOLATE > 0.5)
             {
                 float colorIndexNext = texture2D(s_palswap, vec2(index, (shadeRow+1.0)*u_numShades.y)*u_palswapSize+palswapBase).a * c_basepalScale + c_basepalOffset;
                 color.rgb = mix(color.rgb, texture2D(s_palette, vec2(colorIndexNext, 0.0)).rgb, shade-shadeRow);
@@ -128,7 +142,7 @@ void main()
     }
 
 #ifdef POLYMOST1_EXTENDED
-    if (u_useGlowMapping > 0.5 && u_useColorOnly < 0.5)
+    if (u_useGlowMapping > 0.5 && COLOR_ONLY < 0.5)
     {
         mediump vec4 glowColor = texture2D(s_glow, gl_TexCoord[4].xy);
         color.rgb = mix(color.rgb, glowColor.rgb, glowColor.a);
@@ -137,6 +151,7 @@ void main()
 
     color.a *= v_color.a;
 
+#ifndef WEBOS_FAST
     //gamma/contrast/saturation menu settings; neutral by default
     if (u_colorCorrection.x != 1.0 || u_colorCorrection.y != 1.0 || u_colorCorrection.z != 1.0)
     {
@@ -144,6 +159,7 @@ void main()
         c = c*u_colorCorrection.y + 0.5*(1.0-u_colorCorrection.y)*color.a;
         color.rgb = c + (u_colorCorrection.x-1.0)*color.a;
     }
+#endif
 
     gl_FragData[0] = color;
 }

@@ -342,3 +342,153 @@ old = "int32_t r_shadeinterpolate = 1;"
 if text.count(old) != 1:
     raise SystemExit("EDuke32 shade interpolation anchor mismatch")
 p.write_text(text.replace(old, "int32_t r_shadeinterpolate = 0;", 1))
+
+def patch_once(path, rules):
+    p = root / path
+    text = p.read_text()
+    for old, new in rules:
+        if text.count(old) != 1:
+            raise SystemExit("EDuke32 patch anchor mismatch: " + path + ": " + old[:100])
+        text = text.replace(old, new, 1)
+    p.write_text(text)
+
+# Third Polymost program with every optional feature compiled out. Leave it as
+# soon as a feature is switched on; return to it at the next eligible draw.
+leave = "    webos_selectProgram(false);\n"
+rules = [
+  ["static GLuint polymost1ExtendedShaderProgramID = 0;",
+   "static GLuint polymost1ExtendedShaderProgramID = 0;\nstatic GLuint webosFastShaderProgramID = 0;"],
+  ["void polymost_setColorCorrection(vec4f_t const &colorCorrection)\n{",
+   """static void webos_selectProgram(bool allowFast)
+{
+    if (!webosFastShaderProgramID || !gl.currentShaderProgramID || gl.currentShaderProgramID != polymost1CurrentShaderProgramID)
+        return;
+
+    bool const extended = polymost1UseDetailMapping != 0.f || polymost1UseGlowMapping != 0.f;
+    bool const fast = !extended && polymost1UsePalette == 1.f && polymost1UseColorOnly == 0.f
+                   && polymost1NPOTEmulation.z == 0.f && polymost1ShadeInterpolate == 0.f
+                   && g_glColorCorrection.x == 1.f && g_glColorCorrection.y == 1.f && g_glColorCorrection.z == 1.f;
+
+    if (fast)
+    {
+        if (allowFast && polymost1CurrentShaderProgramID != webosFastShaderProgramID)
+            polymost_setCurrentShaderProgram(webosFastShaderProgramID);
+    }
+    else if (polymost1CurrentShaderProgramID == webosFastShaderProgramID)
+        polymost_setCurrentShaderProgram(extended ? polymost1ExtendedShaderProgramID : polymost1BasicShaderProgramID);
+}
+
+void polymost_setColorCorrection(vec4f_t const &colorCorrection)
+{"""],
+  ["    glUniform1f(polymost1UseColorOnlyLoc, polymost1UseColorOnly);\n}\n\nvoid polymost_usePaletteIndexing",
+   "    glUniform1f(polymost1UseColorOnlyLoc, polymost1UseColorOnly);\n" + leave + "}\n\nvoid polymost_usePaletteIndexing"],
+  ["    glUniform1f(polymost1UsePaletteLoc, polymost1UsePalette);\n}\n\nvoid polymost_useDetailMapping",
+   "    glUniform1f(polymost1UsePaletteLoc, polymost1UsePalette);\n" + leave + "}\n\nvoid polymost_useDetailMapping"],
+  ["1.f/factor };\n    glUniform4f(polymost1NPOTEmulationLoc, polymost1NPOTEmulation.x, polymost1NPOTEmulation.y, polymost1NPOTEmulation.z, polymost1NPOTEmulation.w);\n",
+   "1.f/factor };\n    glUniform4f(polymost1NPOTEmulationLoc, polymost1NPOTEmulation.x, polymost1NPOTEmulation.y, polymost1NPOTEmulation.z, polymost1NPOTEmulation.w);\n" + leave],
+  ["    polymost1ShadeInterpolate = shadeInterpolate;\n    glUniform1f(polymost1ShadeInterpolateLoc, polymost1ShadeInterpolate);\n",
+   "    polymost1ShadeInterpolate = shadeInterpolate;\n    glUniform1f(polymost1ShadeInterpolateLoc, polymost1ShadeInterpolate);\n" + leave],
+  ["void polymost_finishBufferedDrawing(int mode)\n{\n    WebosDetailScope webos_draw(WD_DRAW);",
+   "void polymost_finishBufferedDrawing(int mode)\n{\n    WebosDetailScope webos_draw(WD_DRAW);\n    webos_selectProgram(true);"],
+  ["        polymost1BasicShaderProgramID = glCreateProgram();\n",
+   """        // Same source with WEBOS_FAST in place of the (disabled) extended define.
+        if (extDefineSubstr)
+        {
+            char *fastFrag = (char *)Xmalloc(polymost1BasicFragLen);
+            Bmemcpy(fastFrag, polymost1BasicFrag, polymost1BasicFragLen);
+            char const fastDefine[] = "#define WEBOS_FAST         ";
+            static_assert(sizeof(fastDefine) == sizeof(" #define POLYMOST1_EXTENDED"), "define length");
+            Bmemcpy(fastFrag + (extDefineSubstr - polymost1BasicFrag), fastDefine, sizeof(fastDefine) - 1);
+
+            GLuint const fastID = glCreateProgram();
+            GLuint const fastFragID = polymost2_compileShader(GL_FRAGMENT_SHADER, fastFrag, polymost1BasicFragLen);
+            glAttachShader(fastID, polymost1BasicVertexShaderID);
+            glAttachShader(fastID, fastFragID);
+            glLinkProgram(fastID);
+            GLint linked = 0;
+            glGetProgramiv(fastID, GL_LINK_STATUS, &linked);
+            glDetachShader(fastID, polymost1BasicVertexShaderID);
+            glDetachShader(fastID, fastFragID);
+            glDeleteShader(fastFragID);
+            Xfree(fastFrag);
+            webosFastShaderProgramID = linked ? fastID : 0;
+            if (!linked) glDeleteProgram(fastID);
+            fprintf(stderr, "[webOS shader] fast program %s\\n", linked ? "ready" : "unavailable, using the basic program");
+        }
+
+        polymost1BasicShaderProgramID = glCreateProgram();
+"""],
+  ["    polymost_setPalswapSize(256, numshades+1);\n    polymost_setCurrentShaderProgram(polymost1BasicShaderProgramID);\n",
+   """    polymost_setPalswapSize(256, numshades+1);
+    if (webosFastShaderProgramID)
+    {
+        polymost_setCurrentShaderProgram(webosFastShaderProgramID);
+        glUniform1i(polymost1TexSamplerLoc, 0);
+        glUniform1i(polymost1PalSwapSamplerLoc, 1);
+        glUniform1i(polymost1PaletteSamplerLoc, 2);
+    }
+    polymost_setCurrentShaderProgram(polymost1BasicShaderProgramID);
+"""],
+]
+patch_once("source/build/src/polymost.cpp", rules)
+
+# Measure pure GPU render time once per report: from the end of the frame's
+# first glClear (which waits for a free buffer) to a glFinish before the swap.
+patch_once("source/build/src/sdlayer.cpp", [
+  ["            WebosGLTraceScope webos_glswap(\"SDL_GL_SwapWindow\");\n",
+   """            static uint64_t webos_gpu_last;
+            uint64_t const webos_gpu_now = SDL_GetPerformanceCounter();
+            if (webos_first_clear && webos_gpu_now - webos_gpu_last >= 2 * SDL_GetPerformanceFrequency())
+            {
+                webos_gpu_last = webos_gpu_now;
+                glad_glFinish();
+                double const webos_ms = 1000.0 / SDL_GetPerformanceFrequency();
+                fprintf(stderr, "[webOS gpu] submit=%.1fms render_total=%.1fms\\n",
+                        (webos_gpu_now - webos_first_clear) * webos_ms,
+                        (SDL_GetPerformanceCounter() - webos_first_clear) * webos_ms);
+            }
+            webos_first_clear = 0;
+            WebosGLTraceScope webos_glswap("SDL_GL_SwapWindow");
+"""],
+  ["template <typename F, F *Slot> struct WebosGLTrace;\n",
+   "static uint64_t webos_first_clear;\ntemplate <typename F, F *Slot> struct WebosGLTrace;\n"],
+  ["static void webos_install_gl_trace()\n{\n",
+   """static PFNGLCLEARPROC webos_traced_clear;
+static void APIENTRY webos_clear(GLbitfield mask)
+{
+    webos_traced_clear(mask);
+    if (!webos_first_clear) webos_first_clear = SDL_GetPerformanceCounter();
+}
+static void webos_install_gl_trace()
+{
+"""],
+  ["        if (!nogl) webos_install_gl_trace();",
+   "        if (!nogl) {\n            webos_install_gl_trace();\n            if (glad_glClear != &webos_clear) { webos_traced_clear = glad_glClear; glad_glClear = &webos_clear; }\n        }"],
+])
+
+# Controller defaults taken from the JFDuke3D Xbox profile, walking by default.
+patch_once("source/duke3d/src/config.cpp", [
+  ["    ud.auto_run               = 1;", "    ud.auto_run               = 0;"],
+  ["        { CONTROLLER_BUTTON_A, gamefunc_Open },\n        { CONTROLLER_BUTTON_B, gamefunc_Inventory },\n",
+   "        { CONTROLLER_BUTTON_A, gamefunc_Jump },\n        { CONTROLLER_BUTTON_B, gamefunc_Crouch },\n"],
+  ["        { CONTROLLER_BUTTON_LEFTSTICK, gamefunc_Run },\n        { CONTROLLER_BUTTON_RIGHTSTICK, gamefunc_Toggle_Crouch },\n        { CONTROLLER_BUTTON_DPAD_UP, gamefunc_Previous_Weapon },\n        { CONTROLLER_BUTTON_DPAD_DOWN, gamefunc_Next_Weapon },\n        { CONTROLLER_BUTTON_LEFTSHOULDER, gamefunc_Crouch },\n        { CONTROLLER_BUTTON_RIGHTSHOULDER, gamefunc_Alt_Fire },\n        { CONTROLLER_BUTTON_MISC, gamefunc_Third_Person_View },\n",
+   "        { CONTROLLER_BUTTON_LEFTSTICK, gamefunc_AutoRun },\n        { CONTROLLER_BUTTON_RIGHTSTICK, gamefunc_Center_View },\n        { CONTROLLER_BUTTON_DPAD_UP, gamefunc_Inventory },\n        { CONTROLLER_BUTTON_DPAD_DOWN, gamefunc_MedKit },\n        { CONTROLLER_BUTTON_LEFTSHOULDER, gamefunc_Previous_Weapon },\n        { CONTROLLER_BUTTON_RIGHTSHOULDER, gamefunc_Next_Weapon },\n"],
+  ["        { CONTROLLER_BUTTON_X, gamefunc_Inventory },", "        { CONTROLLER_BUTTON_X, gamefunc_Open },"],
+  ["        { CONTROLLER_AXIS_TRIGGERLEFT, 1, gamefunc_Jump },", "        { CONTROLLER_AXIS_TRIGGERLEFT, 1, gamefunc_Run },"],
+  # JFDuke3D: look scale 8192 of 65536 is half of this port's default speed.
+  ["    CONFIG_SetJoystickAnalogAxisSensitivity(CONTROLLER_AXIS_RIGHTX, DEFAULTJOYSTICKANALOGUESENSITIVITY);\n    CONFIG_SetJoystickAnalogAxisSensitivity(CONTROLLER_AXIS_RIGHTY, DEFAULTJOYSTICKANALOGUESENSITIVITY);\n",
+   "    CONFIG_SetJoystickAnalogAxisSensitivity(CONTROLLER_AXIS_RIGHTX, DEFAULTJOYSTICKANALOGUESENSITIVITY * 0.5f);\n    CONFIG_SetJoystickAnalogAxisSensitivity(CONTROLLER_AXIS_RIGHTY, DEFAULTJOYSTICKANALOGUESENSITIVITY * 0.5f);\n    for (int axis = CONTROLLER_AXIS_LEFTX; axis <= CONTROLLER_AXIS_RIGHTY; ++axis)\n        CONFIG_SetJoystickAnalogAxisDeadSaturate(axis, 1250, 9688);\n"],
+  ["    ud.config.JoystickAimAssist     = 1;\n    ud.config.JoystickAimWeight     = 4;\n    ud.config.JoystickViewCentering = 4;\n",
+   "    // Not present in JFDuke3D; still available in the controller menu.\n    ud.config.JoystickAimAssist     = 0;\n    ud.config.JoystickAimWeight     = 0;\n    ud.config.JoystickViewCentering = 0;\n"],
+  # A configuration saved by an older build holds its old default bindings.
+  # Ignore those once; bindings saved from now on are kept.
+  ["    if (ud.config.scripthandle < 0) return;\n\n    for (i=0; i<MAXJOYBUTTONSANDHATS; i++)\n    {\n        Bsprintf(str,\"ControllerButton%d\",i);",
+   "    int32_t preset = 0;\n    if (ud.config.scripthandle >= 0)\n        SCRIPT_GetNumber(ud.config.scripthandle, \"Controls\", \"WebOSControllerPreset\", &preset);\n    webos_controller_preset_old = preset < 1;\n\n    if (ud.config.scripthandle < 0) return;\n\n    if (!webos_controller_preset_old)\n    for (i=0; i<MAXJOYBUTTONSANDHATS; i++)\n    {\n        Bsprintf(str,\"ControllerButton%d\",i);"],
+  ["    // map over the axes\n    for (i=0; i<MAXJOYAXES; i++)\n    {\n        Bsprintf(str,\"ControllerAnalogAxes%d\",i);",
+   "    // map over the axes\n    if (!webos_controller_preset_old)\n    for (i=0; i<MAXJOYAXES; i++)\n    {\n        Bsprintf(str,\"ControllerAnalogAxes%d\",i);"],
+  ["void CONFIG_SetupJoystick(void)\n{", "static bool webos_controller_preset_old;\n\nvoid CONFIG_SetupJoystick(void)\n{"],
+  ["    OSD_Exec(tempbuf);\n\n#ifdef __ANDROID__",
+   "    OSD_Exec(tempbuf);\n\n    if (webos_controller_preset_old)\n    {\n        ud.auto_run = 0;\n        ud.config.JoystickAimAssist = ud.config.JoystickAimWeight = ud.config.JoystickViewCentering = 0;\n        webos_controller_preset_old = false;\n    }\n\n#ifdef __ANDROID__"],
+  ["    if (ud.setup.usejoystick)\n    {\n        for (int dummy=0; dummy<MAXJOYBUTTONSANDHATS; dummy++)",
+   "    if (ud.setup.usejoystick)\n    {\n        SCRIPT_PutNumber(ud.config.scripthandle, \"Controls\", \"WebOSControllerPreset\", 1, FALSE, FALSE);\n        for (int dummy=0; dummy<MAXJOYBUTTONSANDHATS; dummy++)"],
+])
