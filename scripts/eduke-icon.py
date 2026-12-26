@@ -2,7 +2,8 @@
 """Draw the EDuke32 webOS icon: an original, worn radiation warning sign.
 
 Everything is computed here from the generic trefoil symbol; no game artwork
-and no third-party image is used. Usage: eduke-icon.py OUTPUT.png [SIZE]
+and no third-party image is used. The finished files are in package/eduke-icons.
+Usage: eduke-icon.py OUTPUT.png [SIZE]
 """
 import math
 import struct
@@ -11,6 +12,7 @@ import zlib
 
 SIZE = int(sys.argv[2]) if len(sys.argv) > 2 else 128
 SAMPLES = 4
+EDGE = 0.94  # the ring ends at 0.93, so the sign fills the whole icon
 
 
 def hashed(x, y, seed):
@@ -44,17 +46,9 @@ def sign_depth(x, y):
 
 
 def shade(x, y):
-    r = math.hypot(x, y)
-    glow = max(0.0, 1 - r / 1.35)
-    grain = fractal(x * 14 + 40, y * 14 + 40, 5) - 0.5
-    base = (10 + 34 * glow + 10 * grain, 13 + 48 * glow + 10 * grain, 9 + 14 * glow + 8 * grain)
-
     depth = sign_depth(x, y)
     if depth <= 0:
-        # Soft shadow to the lower right lifts the sign off the plate.
-        if sign_depth(x - 0.03, y - 0.04) > 0:
-            return tuple(c * 0.35 for c in base)
-        return base
+        return (0, 0, 0)
 
     scratch = abs(math.sin((x * 0.8 + y * 0.6) * 9 + 3 * noise(x * 3 + 9, y * 3 + 9, 21)))
     wear = fractal(x * 6 + 20, y * 6 + 20, 11)
@@ -75,8 +69,8 @@ def main():
             total = [0.0, 0.0, 0.0]
             for sy in range(SAMPLES):
                 for sx in range(SAMPLES):
-                    x = ((px * SAMPLES + sx + 0.5) / span * 2 - 1) * 1.02
-                    y = ((py * SAMPLES + sy + 0.5) / span * 2 - 1) * 1.02
+                    x = ((px * SAMPLES + sx + 0.5) / span * 2 - 1) * EDGE
+                    y = ((py * SAMPLES + sy + 0.5) / span * 2 - 1) * EDGE
                     for i, c in enumerate(shade(x, y)):
                         total[i] += min(255.0, max(0.0, c))
             raw.extend(int(c / SAMPLES ** 2 + 0.5) for c in total)
