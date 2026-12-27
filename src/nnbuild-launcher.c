@@ -38,7 +38,7 @@ static int make_dir(const char *dir)
 
 static int set_environment(void)
 {
-    if (env_default("APPID", "com.rf1705.nnbuild") ||
+    if (env_default("APPID", "com.duke3d.nnbuild") ||
         env_default("XDG_RUNTIME_DIR", "/tmp/xdg") ||
         setenv("SDL_WEBOS_ACCESS_POLICY_KEYS_BACK", "true", 1) ||
         env_default("SDL_VIDEODRIVER", "wayland") ||

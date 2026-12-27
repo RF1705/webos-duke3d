@@ -14,12 +14,12 @@ Download the IPK from [Releases](https://github.com/RF1705/webos-duke3d/releases
 
 ## Installation
 
-1. Install the IPK with webOS Device Manager or `ares-install --device <device> <file.ipk>`. The app ID is `com.rf1705.nnbuild`.
+1. Install the IPK with webOS Device Manager or `ares-install --device <device> <file.ipk>`. The app ID is `com.duke3d.nnbuild`.
 2. Open NNBuild. Use Left/Right to select TV, USB or NAS. With an existing game, press Down within six seconds to stay on the setup screen.
 3. Put your original `duke3d.grp` or `DUKE3D.GRP` directly in the selected drive's `duke3d` folder. Alternatively open the displayed HTTP address on a PC, enter the session PIN, select the drive and upload the file. Use only a trusted LAN. Traffic is unencrypted. The server closes when you leave setup.
 4. Choose **Use for game** in the browser or select the drive on TV. Press OK on the TV to play. The selection is saved. Settings, saves and logs stay in `/media/developer/nnbuild-state`.
 
-The TV folder is `/media/developer/duke3d`. USB partitions must be visible under `/tmp/usb/<device>/<partition>`. For [Network Storage](https://github.com/RF1705/webos-network-storage), add `com.rf1705.nnbuild` to the profile's application IDs on a rooted TV and connect it. The launcher checks `/media/developer/network-storage/<mount-name>`. Read-only folders support playing, downloading and copying out. Refresh the browser after changing mounts.
+The TV folder is `/media/developer/duke3d`. USB partitions must be visible under `/tmp/usb/<device>/<partition>`. For [Network Storage](https://github.com/RF1705/webos-network-storage), add `com.duke3d.nnbuild` to the profile's application IDs on a rooted TV and connect it. The launcher checks `/media/developer/network-storage/<mount-name>`. Read-only folders support playing, downloading and copying out. Refresh the browser after changing mounts.
 
 Uploads stream to a temporary file on the destination. Rename or delete existing files before uploading replacements. **Copy** copies one file into the same relative folder on another drive. Only empty directories can be deleted. Hidden files and the legacy directory override are excluded. The optional custom path below is only available on the TV.
 
