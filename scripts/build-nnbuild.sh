@@ -8,8 +8,10 @@ sdk="$work/arm-webos-linux-gnueabi_sdk-buildroot"
 export WEBOS_SDL="$work/sdl"
 upstream="$work/nnbuild"
 stage="$work/package-nnbuild"
-source_tag=n1.0.89
-source_rev=720533704fec7adcce79a35f106050cfb5d63cb4
+source_tag=n1.0.94
+source_rev=16b858ed66f9d14ce38ed820b6a497dc1cb18372
+http="$work/cpp-httplib"
+http_rev=adf58bf474fac638160592d6c3f67da4ebc7df20
 gl4es_rev=afa2a3466a91b6e84c284e95e7586107c4cbd869
 sdk_tag=webos-a38c582
 sdl_tag=release-2.30.12-webos.5
@@ -30,12 +32,15 @@ if [[ ! -e "$WEBOS_SDL/lib/libSDL2-2.0.so.0" ]]; then
 fi
 test -e "$WEBOS_SDL/lib/libSDL2-2.0.so.0"
 gl4es="$work/gl4es"
-for pair in "aabluedragon/nnbuild:$upstream:$source_rev" "ptitSeb/gl4es:$gl4es:$gl4es_rev"; do
+for pair in "yhirose/cpp-httplib:$http:$http_rev" "aabluedragon/nnbuild:$upstream:$source_rev" "ptitSeb/gl4es:$gl4es:$gl4es_rev"; do
     IFS=: read -r repo path rev <<< "$pair"
     if [[ ! -d "$path/.git" ]]; then git clone --no-checkout "https://github.com/$repo.git" "$path"; fi
     git -C "$path" checkout --force --detach "$rev"
     git -C "$path" submodule update --init --recursive
 done
+/usr/bin/python3 scripts/font.py > "$work/font.h"
+g++ -std=c++14 -pthread -Imanager -I"$http" tests/server.cpp -o "$work/storage-test"
+python3 tests/storage.py "$work/storage-test"
 git -C "$upstream" clean -fdq source
 git -C "$upstream" apply "$root/patches/nnbuild-webos.patch"
 python3 "$root/scripts/patch-gl4es.py" "$gl4es"
@@ -50,6 +55,7 @@ cmake --build "$work/gl4es-build" -j "$(nproc)"
 "$cross"gcc -std=c99 -O2 -Wall -Wextra -Werror -c "$root/src/nnbuild-launcher.c" -o "$work/nnbuild-init.o"
 "$cross"gcc -std=c99 -O2 -Wall -Wextra -Werror -I"$WEBOS_SDL/include/SDL2" -c "$root/src/webos-controller.c" -o "$work/nnbuild-controller.o"
 "$cross"gcc -std=c99 -O2 -Wall -Wextra -Werror -I"$WEBOS_SDL/include/SDL2" -c "$root/src/webos-locale.c" -o "$work/nnbuild-locale.o"
+"${cross}g++" -std=c++14 -D_FILE_OFFSET_BITS=64 -pthread -Os -I"$WEBOS_SDL/include/SDL2" -I"$http" -I"$work" -c manager/screen.cpp -o "$work/storage.o"
 rm -f "$upstream/nnbuild"
 make -C "$upstream" -j"$(nproc)" nnbuild obj=obj-arm \
     CC="$cross"gcc CXX="$cross"g++ AR="$cross"ar RANLIB="$cross"ranlib STRIP= \
@@ -58,7 +64,7 @@ make -C "$upstream" -j"$(nproc)" nnbuild obj=obj-arm \
     WITH_SW=0 WITH_BLOOD=0 WITH_RR=0 WITH_EXHUMED=0 \
     LTO=0 OPTLEVEL=2 OPTOPT= PRETTY_OUTPUT=0 SDLCONFIG="bash $root/scripts/sdl2-config" PKG_CONFIG=false \
     CUSTOMOPT="-D_GNU_SOURCE -DWEBOS_PORT" \
-    LDFLAGS="$work/nnbuild-init.o $work/nnbuild-controller.o $work/nnbuild-locale.o -static-libgcc -static-libstdc++ -Wl,--disable-new-dtags,-rpath,'\$\$ORIGIN/lib' -Wl,-rpath-link,$WEBOS_SDL/lib -Wl,-rpath-link,$sysroot/usr/lib"
+    LDFLAGS="$work/storage.o -pthread $work/nnbuild-init.o $work/nnbuild-controller.o $work/nnbuild-locale.o -static-libgcc -static-libstdc++ -Wl,--disable-new-dtags,-rpath,'\$\$ORIGIN/lib' -Wl,-rpath-link,$WEBOS_SDL/lib -Wl,-rpath-link,$sysroot/usr/lib"
 rm -rf "$stage"
 mkdir -p "$stage/lib" "$stage/licenses/nnbuild" "$stage/licenses/gl4es"
 cp "$root/package/nnbuild-appinfo.json" "$stage/appinfo.json"
@@ -80,6 +86,8 @@ for lib in quicly picotls voidwrap mbedtls; do
     done
 done
 find "$gl4es" -maxdepth 1 -type f \( -iname '*license*' -o -iname '*copying*' \) -exec cp {} "$stage/licenses/gl4es/" \;
+cp "$http/LICENSE" "$stage/licenses/cpp-httplib.txt"
+cp /usr/share/doc/fonts-dejavu-core/copyright "$stage/licenses/font.txt"
 cp "$root/LICENSE" "$stage/licenses/launcher-MIT.txt"
 find "$WEBOS_SDL" -maxdepth 2 -type f \( -iname '*license*' -o -iname '*copying*' \) -exec cp {} "$stage/licenses/" \;
 printf 'NNBuild: https://github.com/aabluedragon/nnbuild/tree/%s (%s)\nGL4ES: https://github.com/ptitSeb/gl4es/tree/%s\nSDL: https://github.com/webosbrew/SDL-webOS/tree/%s\n' "$source_rev" "$source_tag" "$gl4es_rev" "$sdl_tag" > "$stage/licenses/SOURCES.txt"
@@ -110,5 +118,6 @@ test -f "$bundle/nnbuild/source/build/include/webos_polymost_frag.h"
 git -C "$gl4es" archive HEAD | tar -xf - -C "$bundle/gl4es"
 cp "$gl4es/src/glx/hardext.c" "$bundle/gl4es/src/glx/"
 git -C "$root" archive HEAD | tar -xf - -C "$bundle/port"
+cp "$http/httplib.h" "$bundle/"
 tar -czf "$dist/nnbuild-source.tar.gz" -C "$bundle" .
 (cd "$dist" && sha256sum ./*.ipk nnbuild-source.tar.gz > SHA256SUMS)

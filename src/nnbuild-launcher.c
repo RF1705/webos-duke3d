@@ -50,6 +50,8 @@ static int set_environment(void)
     return 0;
 }
 
+extern int choose_storage(char *, size_t);
+
 int webos_nnbuild_prepare(int *argc, char ***argv)
 {
     static char search[PATH_MAX + 3], group[16];
@@ -92,6 +94,7 @@ int webos_nnbuild_prepare(int *argc, char ***argv)
         data[strcspn(data, "\r\n")] = '\0';
     }
 
+    if (choose_storage(data, sizeof(data))) return 1;
     strcpy(group, "duke3d.grp");
     if (join(path, sizeof(path), data, group)) return 1;
     if (access(path, R_OK)) {
