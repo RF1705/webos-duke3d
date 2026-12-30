@@ -4,6 +4,14 @@
 
 Native webOS port of [NNBuild](https://github.com/aabluedragon/nnbuild) for LG TVs, with single player and online multiplayer in one app. NNBuild is a fork of NetDuke32, which comes from EDuke32. The OpenGL renderer (Polymost) runs through [GL4ES](https://github.com/ptitSeb/gl4es) on GLES2. This repository contains platform integration and build tooling only; no commercial game data is included.
 
+## Screenshots
+
+![Hollywood Holocaust opening rooftop on LG webOS](docs/screenshots/hollywood-holocaust.webp)
+
+| Outside the cinema | Main menu in German |
+| --- | --- |
+| ![Cinema entrance](docs/screenshots/cinema.webp) | ![German main menu](docs/screenshots/main-menu.webp) |
+
 ## Status
 
 Based on NNBuild 1.0.100. The previous 1.0.89 build was tested on one rooted LG TV (OLED B1, MediaTek) in 1920 × 1080: picture, game controller and an online match on a public server work. The match ran at 40 to 52 fps. The menus are slower, at about 26 to 44 fps. Other TV models and developer-mode installs still need testing.
