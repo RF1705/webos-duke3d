@@ -1,19 +1,57 @@
 name: Build NNBuild webOS IPK
 on:
   push:
-    branches: [main, feature/storage-manager]
+    branches: [main, feature/storage-manager, feature/homebrew-manifest]
+  schedule:
+    - cron: '17 */6 * * *'
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: nnbuild-${{ github.ref }}
+  group: nnbuild-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  discover:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      builds: ${{ steps.tags.outputs.builds }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          builds='[{"tag":"","rev":""}]'
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            builds=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" \
+              --jq '.artifacts[] | select(.expired == false) | .name' | python3 scripts/upstream-builds.py)
+          fi
+          echo "builds=$builds" >> "$GITHUB_OUTPUT"
   build:
+    needs: discover
+    if: needs.discover.outputs.builds != '[]'
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        upstream: ${{ fromJSON(needs.discover.outputs.builds) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - name: Pin detected upstream revision for this build
+        if: matrix.upstream.tag != ''
+        env:
+          TAG: ${{ matrix.upstream.tag }}
+          REV: ${{ matrix.upstream.rev }}
+        run: |
+          sed -i "s/^source_tag=.*/source_tag=$TAG/;s/^source_rev=.*/source_rev=$REV/" scripts/build-nnbuild.sh
+          jq --arg version "${TAG#n}" '.version = $version' package/nnbuild-appinfo.json > appinfo.tmp
+          mv appinfo.tmp package/nnbuild-appinfo.json
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -31,6 +69,6 @@ jobs:
         run: bash scripts/build-nnbuild.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: nnbuild-webos
+          name: nnbuild-webos${{ matrix.upstream.tag && format('-{0}', matrix.upstream.tag) || '' }}
           path: dist-nnbuild/
           if-no-files-found: error

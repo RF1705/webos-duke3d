@@ -1375,9 +1375,9 @@ index 8db04f0..aa2e268 100644
      uint32_t const texturesStarted = timerGetTicks();
 +#ifdef WEBOS_PORT
 +    // Each progress screen waits for the GPU: draw it four times a second.
-+    nnb_loadprogress_t progress{ texturesStarted - 250, 250 };
++    nnb_loadprogress_t progress{ texturesStarted - 250, 250, numplayers > 1 && !g_forceHeadless };
 +#else
-     nnb_loadprogress_t progress{ texturesStarted - 50, 50 };
+     nnb_loadprogress_t progress{ texturesStarted - 50, 50, numplayers > 1 && !g_forceHeadless };
 +#endif
  
      while (cnt < g_precacheCount)

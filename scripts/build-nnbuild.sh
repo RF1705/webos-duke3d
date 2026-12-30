@@ -8,8 +8,8 @@ sdk="$work/arm-webos-linux-gnueabi_sdk-buildroot"
 export WEBOS_SDL="$work/sdl"
 upstream="$work/nnbuild"
 stage="$work/package-nnbuild"
-source_tag=n1.0.94
-source_rev=16b858ed66f9d14ce38ed820b6a497dc1cb18372
+source_tag=n1.0.100
+source_rev=8b3cd1966c92a06944bd136c439c13e432912e57
 http="$work/cpp-httplib"
 http_rev=adf58bf474fac638160592d6c3f67da4ebc7df20
 gl4es_rev=afa2a3466a91b6e84c284e95e7586107c4cbd869
@@ -119,6 +119,9 @@ test -f "$bundle/nnbuild/source/build/include/webos_polymost_frag.h"
 git -C "$gl4es" archive HEAD | tar -xf - -C "$bundle/gl4es"
 cp "$gl4es/src/glx/hardext.c" "$bundle/gl4es/src/glx/"
 git -C "$root" archive HEAD | tar -xf - -C "$bundle/port"
+# Keep scheduled builds reproducible even when the checkout has a newer pin.
+cp "$root/scripts/build-nnbuild.sh" "$bundle/port/scripts/"
+cp "$root/package/nnbuild-appinfo.json" "$bundle/port/package/"
 cp "$http/httplib.h" "$bundle/"
 tar -czf "$dist/nnbuild-source.tar.gz" -C "$bundle" .
 (cd "$dist" && sha256sum ./*.ipk manifest.json nnbuild-source.tar.gz > SHA256SUMS)

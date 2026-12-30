@@ -1,6 +1,6 @@
 {
   "id": "com.duke3d.nnbuild",
-  "version": "0.1.0",
+  "version": "1.0.100",
   "vendor": "RF1705",
   "type": "native",
   "main": "nnbuild",

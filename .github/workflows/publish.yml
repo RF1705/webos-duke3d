@@ -1,0 +1,54 @@
+name: Publish verified NNBuild
+on:
+  push:
+    branches: ['publish-nnbuild/**']
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: publish-nnbuild
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Verify request and successful main build
+        shell: bash
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^publish-nnbuild/([0-9]+\.[0-9]+\.[0-9]+)/([0-9]+)$ ]]
+          version=${BASH_REMATCH[1]}
+          run=${BASH_REMATCH[2]}
+          main=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
+          gh api "repos/$GH_REPO/commits/$GITHUB_SHA" | jq -e --arg main "$main" '
+            [.parents[].sha] == [$main] and [.files[].filename] == ["release-notes.md"]'
+          gh api "repos/$GH_REPO/contents/release-notes.md?ref=$GITHUB_SHA" --jq .content | base64 -d > notes.md
+          test -s notes.md
+          event=$(gh api "repos/$GH_REPO/actions/runs/$run" | jq -er --arg main "$main" '
+            select(.head_branch=="main" and .head_sha==$main and .conclusion=="success"
+            and .path==".github/workflows/nnbuild.yml" and (.event=="push" or .event=="schedule")) | .event')
+          artifact=nnbuild-webos
+          if [[ "$event" == schedule ]]; then artifact="$artifact-n$version"; fi
+          gh run download "$run" -n "$artifact" -D dist
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "MAIN=$main" >> "$GITHUB_ENV"
+      - name: Verify files and publish a new version
+        working-directory: dist
+        shell: bash
+        run: |
+          tag="nnbuild-v$VERSION"
+          ipk="com.duke3d.nnbuild_${VERSION}_arm.ipk"
+          sha256sum "$ipk" manifest.json nnbuild-source.tar.gz | diff -u SHA256SUMS -
+          jq -e --arg version "$VERSION" --arg url "https://github.com/$GH_REPO/releases/download/$tag/$ipk" \
+            --arg sha "$(sha256sum "$ipk" | cut -d' ' -f1)" --argjson size "$(stat -c%s "$ipk")" '
+            .id=="com.duke3d.nnbuild" and .version==$version and .type=="native"
+            and .ipkHash.sha256==$sha and .ipkSize==$size and $size>0 and .ipkUrl==$url' manifest.json
+          gh api --paginate "repos/$GH_REPO/releases" --jq '.[].tag_name' > ../versions
+          gh api --paginate "repos/$GH_REPO/tags" --jq '.[].name' >> ../versions
+          if grep -Fxq "$tag" ../versions; then exit 1; fi
+          [[ "$(printf '%s\n' "$tag" | cat - ../versions | grep -E '^nnbuild-v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)" == "$tag" ]]
+          gh release create "$tag" --target "$MAIN" --title "NNBuild $VERSION for LG webOS" \
+            --notes-file ../notes.md "$ipk" manifest.json nnbuild-source.tar.gz SHA256SUMS
