@@ -1,7 +1,7 @@
 name: Build NNBuild webOS IPK
 on:
   push:
-    branches: [main, feature/storage-manager, feature/homebrew-manifest]
+    branches: [main, feature/storage-manager, feature/homebrew-manifest, feature/webos-suspend]
   schedule:
     - cron: '17 */6 * * *'
   workflow_dispatch:

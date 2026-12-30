@@ -39,10 +39,14 @@ for pair in "yhirose/cpp-httplib:$http:$http_rev" "aabluedragon/nnbuild:$upstrea
     git -C "$path" submodule update --init --recursive
 done
 /usr/bin/python3 scripts/font.py > "$work/font.h"
+g++ -std=c++14 -I"$WEBOS_SDL/include/SDL2" tests/lifecycle.cpp -o "$work/lifecycle-test"
+"$work/lifecycle-test"
 g++ -std=c++14 -pthread -Imanager -I"$http" tests/server.cpp -o "$work/storage-test"
 python3 tests/storage.py "$work/storage-test"
 git -C "$upstream" clean -fdq source
 git -C "$upstream" apply "$root/patches/nnbuild-webos.patch"
+git -C "$upstream" apply "$root/patches/webos-lifecycle.patch"
+cp "$root/src/webos-lifecycle.hpp" "$upstream/source/build/src/"
 python3 "$root/scripts/patch-gl4es.py" "$gl4es"
 cross="$sdk/bin/arm-webos-linux-gnueabi-"
 sysroot=$("$(printf '%sgcc' "$cross")" -print-sysroot)
