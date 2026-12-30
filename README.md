@@ -1,5 +1,7 @@
 # Duke Nukem 3D for LG webOS (NNBuild)
 
+[![Downloads](https://img.shields.io/github/downloads/RF1705/webos-duke3d/total?label=downloads)](https://github.com/RF1705/webos-duke3d/releases)
+
 Native webOS port of [NNBuild](https://github.com/aabluedragon/nnbuild) for LG TVs, with single player and online multiplayer in one app. NNBuild is a fork of NetDuke32, which comes from EDuke32. The OpenGL renderer (Polymost) runs through [GL4ES](https://github.com/ptitSeb/gl4es) on GLES2. This repository contains platform integration and build tooling only; no commercial game data is included.
 
 ## Status
@@ -63,6 +65,10 @@ bash scripts/build-nnbuild.sh
 ```
 
 The build pins the NNBuild and GL4ES revisions, applies `patches/nnbuild-webos.patch`, and also produces the corresponding source archive. [NNBUILD.md](NNBUILD.md) describes the changes.
+
+## Homebrew Channel releases
+
+Use a new version in `package/nnbuild-appinfo.json` for each release. Tag the built commit as `nnbuild-v<version>` and attach the unchanged IPK, `manifest.json`, `nnbuild-source.tar.gz` and `SHA256SUMS` from the same build. The generated manifest points to that specific tag. The catalog URL is `https://github.com/RF1705/webos-duke3d/releases/latest/download/manifest.json`.
 
 ## License
 
