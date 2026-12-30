@@ -1,5 +1,5 @@
 #include "api.hpp"
-#include <SDL.h>
+#include "../src/webos-lifecycle.hpp"
 #include <arpa/inet.h>
 #include <ifaddrs.h>
 #include <fstream>
@@ -75,11 +75,20 @@ extern "C" int choose_storage(char *data,size_t capacity) {
     Uint32 start=SDL_GetTicks(),refresh=0;
     string ip;
     SDL_GameController* pad=nullptr;
+    WebOSLifecycle lifecycle;
+    Uint32 hiddenAt=0;
     while(!quit && !launch) {
         bool ok=false;
         int direction=0;
         SDL_Event e;
-        while(SDL_PollEvent(&e)) {
+        while(lifecycle.poll(e, [&] {
+            hiddenAt=SDL_GetTicks();
+            ok=false;
+            direction=0;
+        }, [&] {
+            start+=SDL_GetTicks()-hiddenAt;
+            refresh=0;
+        })) {
             if(e.type==SDL_QUIT) quit=true;
             if(e.type==SDL_CONTROLLERDEVICEADDED && !pad) pad=SDL_GameControllerOpen(e.cdevice.which);
             if(e.type==SDL_CONTROLLERBUTTONDOWN) {
@@ -101,6 +110,7 @@ extern "C" int choose_storage(char *data,size_t capacity) {
                 }
             }
         }
+        if(quit) break;
         Uint32 now=SDL_GetTicks();
         std::unique_lock<std::mutex> lock(m.operations,std::try_to_lock);
         if(lock && (direction || ok || !refresh || now-refresh>=1000 || !m.selection.empty())) {

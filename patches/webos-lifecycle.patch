@@ -1,0 +1,178 @@
+diff --git a/source/audiolib/src/driver_sdl.cpp b/source/audiolib/src/driver_sdl.cpp
+index f766ccf..fa7709e 100644
+--- a/source/audiolib/src/driver_sdl.cpp
++++ b/source/audiolib/src/driver_sdl.cpp
+@@ -59,6 +59,18 @@ static void (*MixCallBack)(void);
+ 
+ #if (SDL_MAJOR_VERSION >= 2)
+ static SDL_AudioDeviceID audio_dev;
++#ifdef WEBOS_PORT
++extern "C" void webos_suspendAudio(bool suspend)
++{
++    static bool resumePlayback;
++    if (suspend)
++        resumePlayback = Initialised && Playing && audio_dev &&
++                         SDL_GetAudioDeviceStatus(audio_dev) == SDL_AUDIO_PLAYING;
++    if (resumePlayback && Initialised && Playing && audio_dev)
++        SDL_PauseAudioDevice(audio_dev, suspend ? 1 : 0);
++    if (!suspend) resumePlayback = false;
++}
++#endif
+ #endif
+ 
+ #if SDL_MAJOR_VERSION >= 2
+diff --git a/source/build/include/baselayer.h b/source/build/include/baselayer.h
+index 97fe6be..453f376 100644
+--- a/source/build/include/baselayer.h
++++ b/source/build/include/baselayer.h
+@@ -341,6 +341,7 @@ enum
+ // Whether a controller works the menu (cursor keys, Enter and Escape) rather
+ // than playing. Not set: the program is still starting, so it does.
+ extern int32_t (*g_webosPadKeysWanted)(void);
++extern void (*g_webosSuspendGame)(void);
+ // Call at every frame that asks for text: the TV's keyboard is on the screen
+ // from the first one until they stop.
+ void webos_textEntry(void);
+diff --git a/source/build/src/sdlayer.cpp b/source/build/src/sdlayer.cpp
+index 98de944..aa345ad 100644
+--- a/source/build/src/sdlayer.cpp
++++ b/source/build/src/sdlayer.cpp
+@@ -18,6 +18,11 @@ extern "C" void webos_controller_mappings(void);
+ #include "palette.h"
+ #include "renderlayer.h"
+ #include "sdl_inc.h"
++#ifdef WEBOS_PORT
++#include "webos-lifecycle.hpp"
++extern "C" void webos_suspendAudio(bool);
++extern "C" void webos_resumeClock(void);
++#endif
+ #include "softsurface.h"
+ #include "nnbloadui.h"
+ #include "nnblaunchhelp.h"
+@@ -1309,6 +1314,7 @@ static int numjoysticks;
+ 
+ #ifdef WEBOS_PORT
+ int32_t (*g_webosPadKeysWanted)(void);
++void (*g_webosSuspendGame)(void);
+ 
+ // The menus know only the keyboard. While one is open (or a title or bonus
+ // screen), controller buttons and the left stick press its keys instead of
+@@ -3615,7 +3621,26 @@ int32_t handleevents_pollsdl(void)
+             grabmouse_low(!g_mousePointerTouch);
+     }
+ 
++#ifdef WEBOS_PORT
++    static WebOSLifecycle lifecycle;
++    while (lifecycle.poll(ev, [] {
++        if (g_webosSuspendGame) g_webosSuspendGame();
++        webos_suspendAudio(true);
++        webos_releasePadKeys();
++        joystick.bits = 0;
++        for (int i = 0; joystick.pAxis && i < joystick.numAxes; ++i) joystick.pAxis[i] = 0;
++        for (int i = 0; joystick.pHat && i < joystick.numHats; ++i) joystick.pHat[i] = -1;
++        g_mouseBits = g_mousePressedBits = 0;
++        keyFlushScans();
++        keyFlushChars();
++    }, [] {
++        sdl_minimized = false;
++        webos_resumeClock();
++        webos_suspendAudio(false);
++    }))
++#else
+     while (SDL_PollEvent(&ev))
++#endif
+     {
+ #ifdef NNBJS
+         // The detached JavaScript DevTools owns input targeted at its window;
+diff --git a/source/build/src/timer.cpp b/source/build/src/timer.cpp
+index 3ca22ce..d692c85 100644
+--- a/source/build/src/timer.cpp
++++ b/source/build/src/timer.cpp
+@@ -129,6 +129,13 @@ double   timerGetFractionalTicks(void) { return timerGetTicks<double>(1000.0); }
+ // sample time's units (negative: forward), and when the clock last updated.
+ static nnb_clockslew_t clockSlew;
+ static uint64_t clockSlewLast;
++#ifdef WEBOS_PORT
++extern "C" void webos_resumeClock(void)
++{
++    // Do not simulate the hidden interval or change the game's pause flag.
++    clockSlewLast = clockLastSampleTime = timerGetNanoTicks();
++}
++#endif
+ 
+ double timerGetClockSampleMs(void)
+ {
+diff --git a/source/nnbuild/src/game.cpp b/source/nnbuild/src/game.cpp
+index be94087..25c4258 100644
+--- a/source/nnbuild/src/game.cpp
++++ b/source/nnbuild/src/game.cpp
+@@ -2968,6 +2968,27 @@ static void G_FadePalaccum(const palaccum_t* pa)
+         tabledivide32_noinline(pa->b, pa->sumf) << 2, pa->maxf << 2);
+ }
+ 
++static void G_OpenEscapeMenu(void)
++{
++    KB_ClearKeyDown(sc_Escape);
++    FX_StopAllSounds();
++
++    S_MenuSound();
++
++    ud.gm |= MODE_MENU;
++
++    if (ud.multimode < 2 && ud.recstat != 2)
++        ready2send = 0;
++
++    if (ud.gm&MODE_GAME)
++        ChangeToMenu(50);
++    else
++        ChangeToMenu(0);
++
++    NNBJS_FireMenu("escapeMenuOpened", g_currentMenu, -1);
++    screenpeek = myconnectindex;
++}
++
+ void G_DisplayRest(int smoothratio)
+ {
+     int a, i, j;
+@@ -3183,23 +3204,7 @@ void G_DisplayRest(int smoothratio)
+                  g_player[myconnectindex].ps->newowner == -1 &&
+                  (ud.gm&MODE_TYPE) != MODE_TYPE)
+         {
+-            KB_ClearKeyDown(sc_Escape);
+-            FX_StopAllSounds();
+-
+-            S_MenuSound();
+-
+-            ud.gm |= MODE_MENU;
+-
+-            if (ud.multimode < 2 && ud.recstat != 2)
+-                ready2send = 0;
+-
+-            if (ud.gm&MODE_GAME)
+-                ChangeToMenu(50);
+-            else
+-                ChangeToMenu(0);
+-
+-            NNBJS_FireMenu("escapeMenuOpened", g_currentMenu, -1);
+-            screenpeek = myconnectindex;
++            G_OpenEscapeMenu();
+         }
+     }
+ 
+@@ -11129,6 +11134,16 @@ int Duke_app_main(int32_t argc, char const* const* argv)
+     g_mousePointerWanted = [](void) -> int32_t { return (ud.gm & MODE_MENU) != 0 && !(ud.gm & MODE_TYPE); };
+     g_saveSettings = [](void) { CONFIG_WriteSetup(CONFIG_WRITE_AGAIN); };
+ #ifdef WEBOS_PORT
++    g_webosSuspendGame = [] {
++        // Use the ordinary in-game menu. Never toggle an existing pause,
++        // interrupt a demo or pause a shared multiplayer simulation.
++        if ((ud.gm & MODE_GAME) && !(ud.gm & (MODE_MENU | MODE_EOL | MODE_RESTART | MODE_TYPE))
++            && !ud.pause_on && !ud.show_help && ud.recstat != 2 && ud.multimode < 2 && numplayers < 2)
++        {
++            ud.overhead_on = 0;
++            G_OpenEscapeMenu();
++        }
++    };
+     g_webosPadKeysWanted = [](void) -> int32_t { return !(ud.gm & MODE_GAME) || (ud.gm & (MODE_MENU | MODE_TYPE | MODE_EOL)); };
+ #endif
+ 
