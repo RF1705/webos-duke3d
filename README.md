@@ -6,7 +6,7 @@ Native webOS port of [NNBuild](https://github.com/aabluedragon/nnbuild) for LG T
 
 ## Status
 
-Based on NNBuild 1.0.94. The previous 1.0.89 build was tested on one rooted LG TV (OLED B1, MediaTek) in 1920 × 1080: picture, game controller and an online match on a public server work. The match ran at 40 to 52 fps. The menus are slower, at about 26 to 44 fps. Other TV models and developer-mode installs still need testing.
+Based on NNBuild 1.0.100. The previous 1.0.89 build was tested on one rooted LG TV (OLED B1, MediaTek) in 1920 × 1080: picture, game controller and an online match on a public server work. The match ran at 40 to 52 fps. The menus are slower, at about 26 to 44 fps. Other TV models and developer-mode installs still need testing.
 
 NNBuild lacks some newer script commands, so newer mods may not run.
 
@@ -31,7 +31,7 @@ You need a copy of Duke Nukem 3D, for example the Atomic Edition. No game data o
 
 ## Multiplayer
 
-All players need the same NNBuild version (1.0.94) and the same game data; players on a PC can use the regular NNBuild. "JOIN GAME" lists the public matches, "HOST GAME" opens one for four players on UDP port 23513. A match from the TV has not been hosted yet, only joined.
+All players need the same NNBuild version (1.0.100) and the same game data; players on a PC can use the regular NNBuild. "JOIN GAME" lists the public matches, "HOST GAME" opens one for four players on UDP port 23513. A match from the TV has not been hosted yet, only joined.
 
 ## Controller
 
@@ -65,6 +65,10 @@ bash scripts/build-nnbuild.sh
 ```
 
 The build pins the NNBuild and GL4ES revisions, applies `patches/nnbuild-webos.patch`, and also produces the corresponding source archive. [NNBUILD.md](NNBUILD.md) describes the changes.
+
+## Automatic upstream builds
+
+Every six hours, GitHub Actions checks for stable NNBuild tags newer than the pinned version. Each missing version gets a separate `nnbuild-webos-nX.Y.Z` artifact with a matching IPK version. Failed builds retry on the next check. Expired artifacts may be rebuilt. Pushes and manual builds use the pinned version. Scheduled builds do not publish releases or change the repository.
 
 ## Homebrew Channel releases
 
