@@ -64,15 +64,15 @@ npm install -g @webos-tools/cli
 bash scripts/build-nnbuild.sh
 ```
 
-The build pins the NNBuild and GL4ES revisions, applies `patches/nnbuild-webos.patch`, and also produces the corresponding source archive. [NNBUILD.md](NNBUILD.md) describes the changes.
+The build pins the NNBuild and GL4ES revisions, applies `patches/nnbuild-webos.patch`, and uploads only the IPK to GitHub Actions. [NNBUILD.md](NNBUILD.md) describes the changes.
 
 ## Automatic upstream builds
 
-Every six hours, GitHub Actions checks for stable NNBuild tags newer than the pinned version. Each missing version gets a separate `nnbuild-webos-nX.Y.Z` artifact with a matching IPK version. Failed builds retry on the next check. Expired artifacts may be rebuilt. Pushes and manual builds use the pinned version. Scheduled builds only produce artifacts. After review, a publish-nnbuild/<version>/<run-id> branch with a single release-notes.md commit on main triggers publication. The release tag points to the port commit. The attached source archive records the exact upstream revision.
+Every six hours, GitHub Actions checks for stable NNBuild tags newer than the pinned version. Each missing version gets a separate `nnbuild-webos-nX.Y.Z` artifact with a matching IPK version. Failed builds retry on the next check. Expired artifacts may be rebuilt. Pushes and manual builds use the pinned version. Scheduled builds only produce artifacts. After review, a publish-nnbuild/<version>/<run-id> branch with a single release-notes.md commit on main triggers publication. The release tag points to the port commit. The IPK records dependency revisions in `licenses/SOURCES.txt`.
 
 ## Homebrew Channel releases
 
-Use a new version in `package/nnbuild-appinfo.json` for each release. Tag the built commit as `nnbuild-v<version>` and attach the unchanged IPK, `manifest.json`, `nnbuild-source.tar.gz` and `SHA256SUMS` from the same build. The generated manifest points to that specific tag. The catalog URL is `https://github.com/RF1705/webos-duke3d/releases/latest/download/manifest.json`.
+Use a new version in `package/nnbuild-appinfo.json` for each release. The release workflow reads the packaged app metadata, generates `manifest.json` and `SHA256SUMS`, and publishes both alongside the unchanged IPK under `nnbuild-v<version>`. The generated manifest points to that specific tag. The catalog URL is `https://github.com/RF1705/webos-duke3d/releases/latest/download/manifest.json`.
 
 ## License
 

@@ -70,5 +70,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: nnbuild-webos${{ matrix.upstream.tag && format('-{0}', matrix.upstream.tag) || '' }}
-          path: dist-nnbuild/
+          path: dist-nnbuild/*.ipk
           if-no-files-found: error

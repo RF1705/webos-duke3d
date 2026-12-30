@@ -106,22 +106,3 @@ for image in "$stage/nnbuild" "$stage/lib/libGL4ES.so"; do
 done
 "$cross"strip "$stage/nnbuild" "$stage/lib/libGL4ES.so"
 ares-package --no-minify --outdir "$dist" "$stage"
-python3 "$root/scripts/homebrew-manifest.py" "$stage" "$dist"
-
-# Include corresponding engine source and exact port build instructions.
-bundle="$work/nnbuild-source-bundle"
-rm -rf "$bundle"
-mkdir -p "$bundle/nnbuild" "$bundle/gl4es" "$bundle/port"
-git -C "$upstream" archive HEAD | tar -xf - -C "$bundle/nnbuild"
-# Not "git apply": below another repository it skips every file without a word.
-patch -s -p1 -d "$bundle/nnbuild" < "$root/patches/nnbuild-webos.patch"
-test -f "$bundle/nnbuild/source/build/include/webos_polymost_frag.h"
-git -C "$gl4es" archive HEAD | tar -xf - -C "$bundle/gl4es"
-cp "$gl4es/src/glx/hardext.c" "$bundle/gl4es/src/glx/"
-git -C "$root" archive HEAD | tar -xf - -C "$bundle/port"
-# Keep scheduled builds reproducible even when the checkout has a newer pin.
-cp "$root/scripts/build-nnbuild.sh" "$bundle/port/scripts/"
-cp "$root/package/nnbuild-appinfo.json" "$bundle/port/package/"
-cp "$http/httplib.h" "$bundle/"
-tar -czf "$dist/nnbuild-source.tar.gz" -C "$bundle" .
-(cd "$dist" && sha256sum ./*.ipk manifest.json nnbuild-source.tar.gz > SHA256SUMS)
