@@ -46,6 +46,8 @@ python3 tests/storage.py "$work/storage-test"
 git -C "$upstream" clean -fdq source
 git -C "$upstream" apply "$root/patches/nnbuild-webos.patch"
 git -C "$upstream" apply "$root/patches/webos-lifecycle.patch"
+# Some webOS releases ship no libatomic.so.1. Pull only needed archive members.
+git -C "$upstream" apply "$root/patches/webos-atomic.patch"
 cp "$root/src/webos-lifecycle.hpp" "$upstream/source/build/src/"
 python3 "$root/scripts/patch-gl4es.py" "$gl4es"
 cross="$sdk/bin/arm-webos-linux-gnueabi-"
@@ -98,7 +100,12 @@ printf 'NNBuild: https://github.com/aabluedragon/nnbuild/tree/%s (%s)\nGL4ES: ht
 "$cross"readelf -h "$stage/nnbuild" | tee "$dist/elf.txt"
 grep -Eq 'Machine:.*ARM' "$dist/elf.txt"
 for path in "$stage/nnbuild" "$stage/lib/"*; do
-    "$cross"readelf -d "$path"
+    dynamic=$("$cross"readelf -d "$path")
+    if grep -Eq 'NEEDED.*\[libatomic\.so' <<< "$dynamic"; then
+        echo "Unexpected runtime dependency on libatomic in $path" >&2
+        exit 1
+    fi
+    printf '%s\n' "$dynamic"
 done >> "$dist/elf.txt"
 grep -Fq '$ORIGIN/lib' "$dist/elf.txt"
 mkdir -p "$dist/symbols"
