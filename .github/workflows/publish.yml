@@ -33,6 +33,7 @@ jobs:
           artifact=nnbuild-webos
           if [[ "$event" == schedule ]]; then artifact="$artifact-n$version"; fi
           gh run download "$run" -n "$artifact" -D dist
+          gh api "repos/$GH_REPO/contents/scripts/homebrew-manifest.py?ref=$main" --jq .content | base64 -d > generate.py
           echo "VERSION=$version" >> "$GITHUB_ENV"
           echo "MAIN=$main" >> "$GITHUB_ENV"
       - name: Verify files and publish a new version
@@ -41,7 +42,14 @@ jobs:
         run: |
           tag="nnbuild-v$VERSION"
           ipk="com.duke3d.nnbuild_${VERSION}_arm.ipk"
-          sha256sum "$ipk" manifest.json nnbuild-source.tar.gz | diff -u SHA256SUMS -
+          mkdir -p ../metadata
+          app=usr/palm/applications/com.duke3d.nnbuild
+          for file in appinfo.json nnbuild-192.png; do
+            ar p "$ipk" data.tar.gz | tar -xzO "$app/$file" > "../metadata/$file"
+            test -s "../metadata/$file"
+          done
+          python3 ../generate.py ../metadata .
+          sha256sum "$ipk" manifest.json > SHA256SUMS
           jq -e --arg version "$VERSION" --arg url "https://github.com/$GH_REPO/releases/download/$tag/$ipk" \
             --arg sha "$(sha256sum "$ipk" | cut -d' ' -f1)" --argjson size "$(stat -c%s "$ipk")" '
             .id=="com.duke3d.nnbuild" and .version==$version and .type=="native"
@@ -51,4 +59,4 @@ jobs:
           if grep -Fxq "$tag" ../versions; then exit 1; fi
           [[ "$(printf '%s\n' "$tag" | cat - ../versions | grep -E '^nnbuild-v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)" == "$tag" ]]
           gh release create "$tag" --target "$MAIN" --title "NNBuild $VERSION for LG webOS" \
-            --notes-file ../notes.md "$ipk" manifest.json nnbuild-source.tar.gz SHA256SUMS
+            --notes-file ../notes.md "$ipk" manifest.json SHA256SUMS
