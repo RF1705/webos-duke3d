@@ -106,6 +106,7 @@ for image in "$stage/nnbuild" "$stage/lib/libGL4ES.so"; do
 done
 "$cross"strip "$stage/nnbuild" "$stage/lib/libGL4ES.so"
 ares-package --no-minify --outdir "$dist" "$stage"
+python3 "$root/scripts/homebrew-manifest.py" "$stage" "$dist"
 
 # Include corresponding engine source and exact port build instructions.
 bundle="$work/nnbuild-source-bundle"
@@ -120,4 +121,4 @@ cp "$gl4es/src/glx/hardext.c" "$bundle/gl4es/src/glx/"
 git -C "$root" archive HEAD | tar -xf - -C "$bundle/port"
 cp "$http/httplib.h" "$bundle/"
 tar -czf "$dist/nnbuild-source.tar.gz" -C "$bundle" .
-(cd "$dist" && sha256sum ./*.ipk nnbuild-source.tar.gz > SHA256SUMS)
+(cd "$dist" && sha256sum ./*.ipk manifest.json nnbuild-source.tar.gz > SHA256SUMS)
