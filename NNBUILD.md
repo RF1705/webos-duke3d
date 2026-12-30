@@ -1,6 +1,6 @@
 # NNBuild for webOS: changes
 
-The port builds [NNBuild](https://github.com/aabluedragon/nnbuild) 1.0.89.
+The port builds [NNBuild](https://github.com/aabluedragon/nnbuild) 1.0.94.
 Installation, controls and test status are in [README.md](README.md).
 
 ## Differences from upstream

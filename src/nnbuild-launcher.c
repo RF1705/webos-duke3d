@@ -38,7 +38,7 @@ static int make_dir(const char *dir)
 
 static int set_environment(void)
 {
-    if (env_default("APPID", "com.rf1705.nnbuild") ||
+    if (env_default("APPID", "com.duke3d.nnbuild") ||
         env_default("XDG_RUNTIME_DIR", "/tmp/xdg") ||
         setenv("SDL_WEBOS_ACCESS_POLICY_KEYS_BACK", "true", 1) ||
         env_default("SDL_VIDEODRIVER", "wayland") ||
@@ -49,6 +49,8 @@ static int set_environment(void)
     }
     return 0;
 }
+
+extern int choose_storage(char *, size_t);
 
 int webos_nnbuild_prepare(int *argc, char ***argv)
 {
@@ -92,6 +94,7 @@ int webos_nnbuild_prepare(int *argc, char ***argv)
         data[strcspn(data, "\r\n")] = '\0';
     }
 
+    if (choose_storage(data, sizeof(data))) return 1;
     strcpy(group, "duke3d.grp");
     if (join(path, sizeof(path), data, group)) return 1;
     if (access(path, R_OK)) {
