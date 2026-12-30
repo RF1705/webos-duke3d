@@ -68,7 +68,7 @@ The build pins the NNBuild and GL4ES revisions, applies `patches/nnbuild-webos.p
 
 ## Automatic upstream builds
 
-Every six hours, GitHub Actions checks for stable NNBuild tags newer than the pinned version. Each missing version gets a separate `nnbuild-webos-nX.Y.Z` artifact with a matching IPK version. Failed builds retry on the next check. Expired artifacts may be rebuilt. Pushes and manual builds use the pinned version. Scheduled builds do not publish releases or change the repository.
+Every six hours, GitHub Actions checks for stable NNBuild tags newer than the pinned version. Each missing version gets a separate `nnbuild-webos-nX.Y.Z` artifact with a matching IPK version. Failed builds retry on the next check. Expired artifacts may be rebuilt. Pushes and manual builds use the pinned version. Scheduled builds only produce artifacts. After review, a publish-nnbuild/<version>/<run-id> branch with a single release-notes.md commit on main triggers publication. The release tag points to the port commit. The attached source archive records the exact upstream revision.
 
 ## Homebrew Channel releases
 
