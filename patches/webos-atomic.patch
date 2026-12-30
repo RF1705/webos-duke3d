@@ -1,0 +1,13 @@
+diff --git a/Common.mak b/Common.mak
+index fc5bb3c..9a796ea 100644
+--- a/Common.mak
++++ b/Common.mak
+@@ -1088,7 +1088,7 @@ ifeq ($(PLATFORM),WINDOWS)
+ else ifeq ($(PLATFORM),WII)
+     LIBS += -laesnd_tueidj -lfat -lwiiuse -lbte -lwiikeyboard -logc
+ else ifeq ($(SUBPLATFORM),LINUX)
+-    LIBS += -lrt -latomic
++    LIBS += -lrt -Wl,--push-state,-Bstatic -latomic -Wl,--pop-state
+ endif
+ 
+ # The web build has neither: "-pthread" there would make the page need
