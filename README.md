@@ -1,5 +1,7 @@
 # Duke Nukem 3D for LG webOS (NNBuild)
 
+[![CI](https://github.com/RF1705/webos-duke3d/actions/workflows/nnbuild.yml/badge.svg?branch=main)](https://github.com/RF1705/webos-duke3d/actions/workflows/nnbuild.yml)
+[![Latest release](https://img.shields.io/github/v/release/RF1705/webos-duke3d?label=latest%20release)](https://github.com/RF1705/webos-duke3d/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/RF1705/webos-duke3d/total?label=downloads)](https://github.com/RF1705/webos-duke3d/releases)
 
 Native webOS port of [NNBuild](https://github.com/aabluedragon/nnbuild) for LG TVs, with single player and online multiplayer in one app. NNBuild is a fork of NetDuke32, which comes from EDuke32. The OpenGL renderer (Polymost) runs through [GL4ES](https://github.com/ptitSeb/gl4es) on GLES2. This repository contains platform integration and build tooling only; no commercial game data is included.
@@ -14,13 +16,15 @@ Native webOS port of [NNBuild](https://github.com/aabluedragon/nnbuild) for LG T
 
 ## Status
 
-Based on NNBuild 1.0.100. The previous 1.0.89 build was tested on one rooted LG TV (OLED B1, MediaTek) in 1920 × 1080: picture, game controller and an online match on a public server work. The match ran at 40 to 52 fps. The menus are slower, at about 26 to 44 fps. Other TV models and developer-mode installs still need testing.
+The latest release badge above shows the current webOS build. Its version matches the NNBuild version used for multiplayer.
+
+Tests on a rooted LG OLED B1 (MediaTek) with NNBuild 1.0.89 confirmed 1920 × 1080 video output, controller support and online play on a public server. The match ran at 40 to 52 fps. The menus are slower, at about 26 to 44 fps. Other TV models and developer-mode installs still need testing.
 
 NNBuild lacks some newer script commands, so newer mods may not run.
 
 ## Download
 
-Download the IPK from [Releases](https://github.com/RF1705/webos-duke3d/releases). Newer builds are attached to the runs of [Build NNBuild webOS IPK](https://github.com/RF1705/webos-duke3d/actions/workflows/nnbuild.yml) (a GitHub login is required to download them).
+Download the IPK from the [latest stable release](https://github.com/RF1705/webos-duke3d/releases/latest). Newer builds are attached to the runs of [Build NNBuild webOS IPK](https://github.com/RF1705/webos-duke3d/actions/workflows/nnbuild.yml) (a GitHub login is required to download them).
 
 ## Installation
 
@@ -39,7 +43,7 @@ You need a copy of Duke Nukem 3D, for example the Atomic Edition. No game data o
 
 ## Multiplayer
 
-All players need the same NNBuild version (1.0.100) and the same game data; players on a PC can use the regular NNBuild. "JOIN GAME" lists the public matches, "HOST GAME" opens one for four players on UDP port 23513. A match from the TV has not been hosted yet, only joined.
+All players need the same NNBuild version and the same game data. PC players can use the regular NNBuild release matching the version installed on the TV. "JOIN GAME" lists the public matches, "HOST GAME" opens one for four players on UDP port 23513. A match from the TV has not been hosted yet, only joined.
 
 ## Controller
 
@@ -76,7 +80,7 @@ The build pins the NNBuild and GL4ES revisions, applies `patches/nnbuild-webos.p
 
 ## Automatic upstream builds
 
-GitHub Actions checks published upstream releases every 15 minutes. Scheduled runs build the newest stable NNBuild version above existing webOS tags and releases. After a successful build, GitHub verifies the upstream revision, package metadata and checksums and publishes the IPK, manifest and SHA256SUMS. Pushes and manual builds only build the pinned version. The IPK records dependency revisions in `licenses/SOURCES.txt`.
+GitHub Actions checks published upstream releases every 15 minutes. Scheduled runs build the newest stable NNBuild version above existing webOS tags and releases. After a successful build, GitHub verifies the upstream revision, package metadata and checksums and publishes the IPK, manifest and SHA256SUMS. To run the same release check manually, select `main` and enable `publish_latest` in the workflow. Pushes and manual runs without this option build the pinned version only. The IPK records dependency revisions in `licenses/SOURCES.txt`.
 
 ## Homebrew Channel releases
 
