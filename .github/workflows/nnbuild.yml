@@ -5,10 +5,15 @@ on:
   schedule:
     - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
+    inputs:
+      publish_latest:
+        description: 'Check for and publish the latest stable NNBuild release (main only)'
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
-  group: nnbuild-${{ github.event_name }}-${{ github.ref }}
+  group: nnbuild-${{ github.event_name == 'push' && 'push' || 'check' }}-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   discover:
@@ -22,11 +27,13 @@ jobs:
       - uses: actions/checkout@v4
       - id: tags
         env:
+          PUBLISH_LATEST: ${{ inputs.publish_latest }}
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           builds='[{"tag":"","rev":""}]'
-          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == schedule || ( "$GITHUB_EVENT_NAME" == workflow_dispatch && "$PUBLISH_LATEST" == true ) ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main ]]
             builds=$(python3 scripts/upstream-builds.py)
           fi
           echo "builds=$builds" >> "$GITHUB_OUTPUT"
@@ -74,7 +81,7 @@ jobs:
 
   publish:
     needs: [discover, build]
-    if: github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish_latest))
     permissions:
       contents: write
       actions: read

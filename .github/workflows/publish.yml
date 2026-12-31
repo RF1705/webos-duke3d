@@ -35,7 +35,8 @@ jobs:
           REV: ${{ inputs.revision }}
         shell: bash
         run: |
-          [[ "$GITHUB_EVENT_NAME" == schedule && "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$GITHUB_EVENT_NAME" == schedule || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
           [[ "$TAG" =~ ^n[0-9]+\.[0-9]+\.[0-9]+$ && "$REV" =~ ^[0-9a-f]{40}$ ]]
           [[ "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]
           python3 scripts/upstream-builds.py | jq -e --arg tag "$TAG" --arg rev "$REV" '.[0] == {tag:$tag,rev:$rev}'
