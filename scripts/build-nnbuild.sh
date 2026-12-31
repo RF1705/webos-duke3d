@@ -45,6 +45,7 @@ g++ -std=c++14 -pthread -Imanager -I"$http" tests/server.cpp -o "$work/storage-t
 python3 tests/storage.py "$work/storage-test"
 git -C "$upstream" clean -fdq source
 git -C "$upstream" apply "$root/patches/nnbuild-webos.patch"
+git -C "$upstream" apply "$root/patches/webos-fullscreen.patch"
 git -C "$upstream" apply "$root/patches/webos-lifecycle.patch"
 # Some webOS releases ship no libatomic.so.1. Pull only needed archive members.
 git -C "$upstream" apply "$root/patches/webos-atomic.patch"
