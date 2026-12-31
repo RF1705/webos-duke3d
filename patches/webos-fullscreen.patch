@@ -1,0 +1,241 @@
+--- a/source/build/src/sdlayer.cpp
++++ b/source/build/src/sdlayer.cpp
+@@ -1989,7 +1989,7 @@
+ 
+     // do fullscreen modes first
+ #ifdef WEBOS_PORT
+-    // The TV shows one mode, and the picture always fills it.
++    // Get the physical output once. Smaller modes below are render sizes.
+     for (i = 0; i < 1; i++)
+     {
+         if (SDL_GetDesktopDisplayMode(display, &dispmode))
+@@ -2018,6 +2018,19 @@
+     }
+ 
+     SDL_CHECKFSMODES(maxx, maxy);
++
++    static const int sizes[][2] = {{1920,1080}, {1600,900}, {1280,720}, {960,540}, {640,360}};
++    for (auto const &size : sizes)
++    {
++        int const w = size[0], h = size[1];
++        if (w > maxx || h > maxy || (w == maxx && h == maxy) || !SDL_CHECKMODE(w, h))
++            continue;
++        SDL_ADDMODE(w, h, 8, 1);
++#ifdef USE_OPENGL
++        if (!nogl)
++            SDL_ADDMODE(w, h, 32, 1);
++#endif
++    }
+ 
+ #ifndef WEBOS_PORT
+     // add windowed modes next
+@@ -2068,11 +2081,7 @@
+     videoGetModes();
+ 
+ #ifdef WEBOS_PORT
+-    if (validmodecnt)
+-    {
+-        *x = validmode[0].xdim;
+-        *y = validmode[0].ydim;
+-    }
++    fs = 1;
+ #endif
+ 
+     if (c>8
+@@ -2109,7 +2118,7 @@
+         }
+     }
+ 
+-#ifdef ANY_WINDOWED_SIZE
++#if defined(ANY_WINDOWED_SIZE) && !defined(WEBOS_PORT)
+     // Any size can be shown full screen as well: the picture is scaled to it.
+     if (!forced && (nearest < 0 || (validmode[nearest].xdim!=*x || validmode[nearest].ydim!=*y)))
+         return 0x7fffffffl;
+@@ -2259,27 +2268,8 @@
+ // 640x400, were made for a 4 by 3 screen.
+ static SDL_Rect sdlayer_pictureRect(int const width, int const height)
+ {
+-    bool const   classic = (xres == 320 && yres == 200) || (xres == 640 && yres == 400);
+-    double const aspect  = classic ? 4.0 / 3.0 : (double)xres / yres;
+-
+-    SDL_Rect r = { 0, 0, width, (int)lrint(width / aspect) };
+-
+-    if (r.h > height)
+-    {
+-        r.h = height;
+-        r.w = (int)lrint(height * aspect);
+-    }
+-
+-    // no thin bars for a picture that has the screen's shape but for rounding
+-    if ((width - r.w) * 100 <= width)
+-        r.w = width;
+-    if ((height - r.h) * 100 <= height)
+-        r.h = height;
+-
+-    r.x = (width - r.w) >> 1;
+-    r.y = (height - r.h) >> 1;
+-
+-    return r;
++    return SDL_Rect{0, 0, width, height};
++
+ }
+ 
+ // The mouse is somewhere on the window; g_mouseAbs is where that is on the picture.
+@@ -2337,7 +2327,7 @@
+ 
+ # if defined USE_OPENGL && !defined __EMSCRIPTEN__
+ #ifdef WEBOS_PORT
+-static bool sdlayer_canScalePicture(void) { return true; }   // it has the screen's size already
++static bool sdlayer_canScalePicture(void) { return true; }   // never request a physical mode change
+ #else
+ static bool sdlayer_canScalePicture(void) { return nogl || buildgl_canUseBackbuffer(); }
+ #endif
+@@ -2536,7 +2526,7 @@
+         lastrefreshfreq = refreshfreq;
+     }
+ 
+-    SDL_SetWindowSize(sdl_window, x, y);
++    SDL_SetWindowSize(sdl_window, desktopmode.w, desktopmode.h);
+ 
+ #ifdef __EMSCRIPTEN__
+ # ifdef USE_OPENGL
+@@ -2588,6 +2578,16 @@
+     }
+ 
+ # ifdef USE_OPENGL
++    if (!nogl)
++    {
++        int w = 0, h = 0;
++        SDL_GL_GetDrawableSize(sdl_window, &w, &h);
++        if ((w != x || h != y) && !buildgl_setBackbuffer(x, y))
++        {
++            LOG_F(ERROR, "Cannot scale %dx%d to %dx%d, rejecting mode.", x, y, w, h);
++            return -1;
++        }
++    }
+     sdlayer_updateBackbuffer();
+ # endif
+ #endif
+@@ -2625,6 +2625,7 @@
+ #if SDL_MAJOR_VERSION >= 2
+ int32_t videoSetMode(int32_t x, int32_t y, int32_t c, int32_t fs)
+ {
++    fs = 1;
+     int32_t regrab = 0, ret;
+ 
+     ret = setvideomode_sdlcommon(&x, &y, c, fs, &regrab);
+@@ -2702,7 +2703,7 @@
+             to force the surface we WANT to be recreated instead of reused. */
+ 
+         sdl_window = SDL_CreateWindow("", g_windowPosValid ? g_windowPos.x : (int)SDL_WINDOWPOS_CENTERED_DISPLAY(display),
+-                                          g_windowPosValid ? g_windowPos.y : (int)SDL_WINDOWPOS_CENTERED_DISPLAY(display), x, y,
++                                          g_windowPosValid ? g_windowPos.y : (int)SDL_WINDOWPOS_CENTERED_DISPLAY(display), desktopmode.w, desktopmode.h,
+                                         SDL_WINDOW_OPENGL | borderless
+ #ifndef __EMSCRIPTEN__
+                                         | SDL_WINDOW_RESIZABLE
+@@ -2777,7 +2778,7 @@
+         Uint32 const resizable = SDL_WINDOW_RESIZABLE;
+ #endif
+         sdl_window = SDL_CreateWindow("", g_windowPosValid ? g_windowPos.x : (int)SDL_WINDOWPOS_CENTERED_DISPLAY(display),
+-                                          g_windowPosValid ? g_windowPos.y : (int)SDL_WINDOWPOS_CENTERED_DISPLAY(display), x, y,
++                                          g_windowPosValid ? g_windowPos.y : (int)SDL_WINDOWPOS_CENTERED_DISPLAY(display), desktopmode.w, desktopmode.h,
+                                       resizable | borderless);
+         if (!sdl_window)
+             SDL2_VIDEO_ERR("SDL_CreateWindow");
+--- a/source/build/src/glbuild.cpp
++++ b/source/build/src/glbuild.cpp
+@@ -57,6 +57,7 @@
+ 
+     PFNGLBINDFRAMEBUFFERPROC         BindFramebuffer;
+     PFNGLBINDRENDERBUFFERPROC        BindRenderbuffer;
++    PFNGLFRAMEBUFFERTEXTURE2DPROC   AttachTexture;
+     PFNGLBLITFRAMEBUFFERPROC         BlitFramebuffer;
+     PFNGLCHECKFRAMEBUFFERSTATUSPROC  CheckFramebufferStatus;
+     PFNGLDELETEFRAMEBUFFERSPROC      DeleteFramebuffers;
+@@ -67,15 +68,17 @@
+     PFNGLRENDERBUFFERSTORAGEPROC     RenderbufferStorage;
+ } fbo;
+ 
++static void *buildgl_webosGetProcAddress(const char *name);
++
+ template <typename T> static bool buildgl_loadFramebufferProc(T &proc, char const *name)
+ {
+-    proc = (T)SDL_GL_GetProcAddress(name);
++    proc = (T)buildgl_webosGetProcAddress(name);
+ 
+     if (!proc)
+     {
+         char extName[64];
+         Bsnprintf(extName, sizeof(extName), "%sEXT", name);
+-        proc = (T)SDL_GL_GetProcAddress(extName);
++        proc = (T)buildgl_webosGetProcAddress(extName);
+     }
+ 
+     return proc != nullptr;
+@@ -83,10 +86,6 @@
+ 
+ bool buildgl_canUseBackbuffer(void)
+ {
+-#ifdef WEBOS_PORT
+-    // The picture always has the TV's size, so nothing needs to be scaled.
+-    return false;
+-#endif
+     if (fbo.checked)
+         return fbo.usable;
+ 
+@@ -94,14 +93,15 @@
+ 
+     auto has = [](char const *name) { return glinfo.extensions && Bstrstr(glinfo.extensions, name); };
+ 
+-#ifndef __EMSCRIPTEN__
++#if !defined(__EMSCRIPTEN__) && !defined(WEBOS_PORT)
+     // a driver may hand out an address for a function it does not support
+     if (GLVersion.major < 3 && !has("GL_ARB_framebuffer_object")
+         && !(has("GL_EXT_framebuffer_object") && has("GL_EXT_framebuffer_blit") && has("GL_EXT_packed_depth_stencil")))
+         return false;
+ #endif
+ 
+-    fbo.usable = buildgl_loadFramebufferProc(fbo.BindFramebuffer, "glBindFramebuffer")
++    fbo.usable = buildgl_loadFramebufferProc(fbo.AttachTexture, "glFramebufferTexture2D")
++              && buildgl_loadFramebufferProc(fbo.BindFramebuffer, "glBindFramebuffer")
+               && buildgl_loadFramebufferProc(fbo.BindRenderbuffer, "glBindRenderbuffer")
+               && buildgl_loadFramebufferProc(fbo.BlitFramebuffer, "glBlitFramebuffer")
+               && buildgl_loadFramebufferProc(fbo.CheckFramebufferStatus, "glCheckFramebufferStatus")
+@@ -121,7 +121,7 @@
+     {
+         fbo.BindFramebuffer(GL_FRAMEBUFFER, 0);
+         fbo.DeleteFramebuffers(1, &backbuffer.framebuffer);
+-        fbo.DeleteRenderbuffers(1, &backbuffer.color);
++        glDeleteTextures(1, &backbuffer.color);
+         fbo.DeleteRenderbuffers(1, &backbuffer.depthStencil);
+     }
+ 
+@@ -142,16 +142,24 @@
+     buildgl_destroyBackbuffer();
+ 
+     fbo.GenFramebuffers(1, &backbuffer.framebuffer);
+-    fbo.GenRenderbuffers(1, &backbuffer.color);
++    glGenTextures(1, &backbuffer.color);
+     fbo.GenRenderbuffers(1, &backbuffer.depthStencil);
+ 
+     if (backbuffer.framebuffer && backbuffer.color && backbuffer.depthStencil)
+     {
+         fbo.BindFramebuffer(GL_FRAMEBUFFER, backbuffer.framebuffer);
+ 
+-        fbo.BindRenderbuffer(GL_RENDERBUFFER, backbuffer.color);
+-        fbo.RenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, width, height);
+-        fbo.FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, backbuffer.color);
++        // GL4ES can blit a texture directly without a per-frame readback.
++        GLint previous = 0;
++        glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous);
++        glBindTexture(GL_TEXTURE_2D, backbuffer.color);
++        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
++        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
++        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
++        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
++        glBindTexture(GL_TEXTURE_2D, previous);
++        fbo.AttachTexture(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, backbuffer.color, 0);
+ 
+         fbo.BindRenderbuffer(GL_RENDERBUFFER, backbuffer.depthStencil);
+         fbo.RenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, width, height);
