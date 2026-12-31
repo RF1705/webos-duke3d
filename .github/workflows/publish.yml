@@ -1,7 +1,13 @@
 name: Publish verified NNBuild
 on:
-  push:
-    branches: ['publish-nnbuild/**']
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      revision:
+        type: string
+        required: true
 permissions:
   actions: read
   contents: write
@@ -16,26 +22,37 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - name: Verify request and successful main build
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: nnbuild-webos-${{ inputs.tag }}
+          path: dist
+      - name: Verify source and prepare release notes
+        env:
+          TAG: ${{ inputs.tag }}
+          REV: ${{ inputs.revision }}
         shell: bash
         run: |
-          [[ "$GITHUB_REF_NAME" =~ ^publish-nnbuild/([0-9]+\.[0-9]+\.[0-9]+)/([0-9]+)$ ]]
-          version=${BASH_REMATCH[1]}
-          run=${BASH_REMATCH[2]}
-          main=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
-          gh api "repos/$GH_REPO/commits/$GITHUB_SHA" | jq -e --arg main "$main" '
-            [.parents[].sha] == [$main] and [.files[].filename] == ["release-notes.md"]'
-          gh api "repos/$GH_REPO/contents/release-notes.md?ref=$GITHUB_SHA" --jq .content | base64 -d > notes.md
-          test -s notes.md
-          event=$(gh api "repos/$GH_REPO/actions/runs/$run" | jq -er --arg main "$main" '
-            select(.head_branch=="main" and .head_sha==$main and .conclusion=="success"
-            and .path==".github/workflows/nnbuild.yml" and (.event=="push" or .event=="schedule")) | .event')
-          artifact=nnbuild-webos
-          if [[ "$event" == schedule ]]; then artifact="$artifact-n$version"; fi
-          gh run download "$run" -n "$artifact" -D dist
-          gh api "repos/$GH_REPO/contents/scripts/homebrew-manifest.py?ref=$main" --jq .content | base64 -d > generate.py
+          [[ "$GITHUB_EVENT_NAME" == schedule && "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$TAG" =~ ^n[0-9]+\.[0-9]+\.[0-9]+$ && "$REV" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]
+          python3 scripts/upstream-builds.py | jq -e --arg tag "$TAG" --arg rev "$REV" '.[0] == {tag:$tag,rev:$rev}'
+          version=${TAG#n}
+          ipk="dist/com.duke3d.nnbuild_${version}_arm.ipk"
+          [[ $(find dist -mindepth 1 | wc -l) == 1 && -f "$ipk" ]]
+          ar p "$ipk" data.tar.gz | tar -xzO usr/palm/applications/com.duke3d.nnbuild/licenses/SOURCES.txt > sources.txt
+          grep -Fx "NNBuild: https://github.com/aabluedragon/nnbuild/tree/$REV ($TAG)" sources.txt
+          cat > notes.md <<END
+          NNBuild $version for LG webOS. See [upstream changes](https://github.com/aabluedragon/nnbuild/releases/tag/$TAG).
+
+          Supply your own DUKE3D.GRP. No game data is included.
+
+          [NNBuild source](https://github.com/aabluedragon/nnbuild/tree/$REV) · [webOS patches](https://github.com/$GH_REPO/tree/$GITHUB_SHA/patches)
+          END
           echo "VERSION=$version" >> "$GITHUB_ENV"
-          echo "MAIN=$main" >> "$GITHUB_ENV"
+          echo "MAIN=$GITHUB_SHA" >> "$GITHUB_ENV"
       - name: Verify files and publish a new version
         working-directory: dist
         shell: bash
@@ -48,7 +65,7 @@ jobs:
             ar p "$ipk" data.tar.gz | tar -xzO "$app/$file" > "../metadata/$file"
             test -s "../metadata/$file"
           done
-          python3 ../generate.py ../metadata .
+          python3 ../scripts/homebrew-manifest.py ../metadata .
           sha256sum "$ipk" manifest.json > SHA256SUMS
           jq -e --arg version "$VERSION" --arg url "https://github.com/$GH_REPO/releases/download/$tag/$ipk" \
             --arg sha "$(sha256sum "$ipk" | cut -d' ' -f1)" --argjson size "$(stat -c%s "$ipk")" '

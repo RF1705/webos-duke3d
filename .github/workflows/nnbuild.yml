@@ -3,13 +3,13 @@ on:
   push:
     branches: [main, feature/storage-manager, feature/homebrew-manifest, feature/webos-suspend]
   schedule:
-    - cron: '17 */6 * * *'
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: nnbuild-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   discover:
     runs-on: ubuntu-24.04
@@ -27,8 +27,7 @@ jobs:
         run: |
           builds='[{"tag":"","rev":""}]'
           if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
-            builds=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" \
-              --jq '.artifacts[] | select(.expired == false) | .name' | python3 scripts/upstream-builds.py)
+            builds=$(python3 scripts/upstream-builds.py)
           fi
           echo "builds=$builds" >> "$GITHUB_OUTPUT"
   build:
@@ -72,3 +71,14 @@ jobs:
           name: nnbuild-webos${{ matrix.upstream.tag && format('-{0}', matrix.upstream.tag) || '' }}
           path: dist-nnbuild/*.ipk
           if-no-files-found: error
+
+  publish:
+    needs: [discover, build]
+    if: github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+      actions: read
+    uses: ./.github/workflows/publish.yml
+    with:
+      tag: ${{ fromJSON(needs.discover.outputs.builds)[0].tag }}
+      revision: ${{ fromJSON(needs.discover.outputs.builds)[0].rev }}

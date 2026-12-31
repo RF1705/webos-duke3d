@@ -1,32 +1,35 @@
-"""Find new stable NNBuild tags and skip IPKs already available in Actions."""
+"""Select the highest published stable upstream release above the webOS tags."""
 import json
 import re
 import subprocess
-import sys
-from pathlib import Path
 
 
-def pending(refs, baseline, available):
-    def version(tag):
-        return tuple(map(int, tag[1:].split(".")))
+def latest(tags, releases):
+    def numbers(value):
+        return tuple(map(int, value.split(".")))
 
-    tags = {}
-    for line in refs.splitlines():
-        match = re.fullmatch(r"([0-9a-f]{40})\s+refs/tags/(n\d+\.\d+\.\d+)(\^\{\})?", line)
-        if match:
-            sha, tag, peeled = match.groups()
-            if peeled or tag not in tags:
-                tags[tag] = sha
-    if baseline not in tags:
-        raise ValueError("Pinned NNBuild tag missing upstream")
-    return [dict(tag=tag, rev=tags[tag]) for tag in sorted(tags, key=version)
-            if version(tag) > version(baseline) and f"nnbuild-webos-{tag}" not in available]
+    floor = max((numbers(t[9:]) for t in tags if re.fullmatch(r"nnbuild-v[0-9]+\.[0-9]+\.[0-9]+", t)), default=(1, 0, 99))
+    return max((r["tag_name"] for r in releases if not r["draft"] and not r["prerelease"]
+                and r["published_at"] and re.fullmatch(r"n[0-9]+\.[0-9]+\.[0-9]+", r["tag_name"])
+                and numbers(r["tag_name"][1:]) > floor), key=lambda t: numbers(t[1:]), default=None)
+
+
+def api(path):
+    pages = json.loads(subprocess.check_output(["gh", "api", "--paginate", "--slurp", path]))
+    return [item for page in pages for item in page]
 
 
 if __name__ == "__main__":
-    script = Path("scripts/build-nnbuild.sh").read_text()
-    baseline = re.search(r"^source_tag=(n[0-9.]+)$", script, re.M)[1]
-    refs = subprocess.check_output(
-        ["git", "ls-remote", "--tags", "https://github.com/aabluedragon/nnbuild.git"],
-        text=True)
-    print(json.dumps(pending(refs, baseline, set(sys.stdin.read().splitlines()))))
+    import os
+    repo = os.environ["GITHUB_REPOSITORY"]
+    tags = [t["name"] for t in api(f"repos/{repo}/tags?per_page=100")]
+    tags.extend(r["tag_name"] for r in api(f"repos/{repo}/releases?per_page=100"))
+    tag = latest(tags, api("repos/aabluedragon/nnbuild/releases?per_page=100"))
+    builds = []
+    if tag:
+        ref = f"refs/tags/{tag}"
+        lines = subprocess.check_output(["git", "ls-remote", "--tags", "https://github.com/aabluedragon/nnbuild.git",
+                                         ref, ref + "^{}"], text=True).splitlines()
+        refs = {name: sha for sha, name in (line.split() for line in lines)}
+        builds.append(dict(tag=tag, rev=refs.get(ref + "^{}", refs[ref])))
+    print(json.dumps(builds))
