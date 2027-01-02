@@ -80,7 +80,7 @@ The build pins the NNBuild and GL4ES revisions, applies `patches/nnbuild-webos.p
 
 ## Automatic upstream builds
 
-GitHub Actions checks published upstream releases every 15 minutes. Scheduled runs build the newest stable NNBuild version above existing webOS tags and releases. After a successful build, GitHub verifies the upstream revision, package metadata and checksums and publishes the IPK, manifest and SHA256SUMS. To run the same release check manually, select `main` and enable `publish_latest` in the workflow. Pushes and manual runs without this option build the pinned version only. The IPK records dependency revisions in `licenses/SOURCES.txt`.
+A Cloudflare Worker triggers the release check via `workflow_dispatch` on `main` with `publish_latest=true`. GitHub Actions builds the newest stable NNBuild version above existing webOS tags and releases. After a successful build, GitHub verifies the upstream revision, package metadata and checksums and publishes the IPK, manifest and SHA256SUMS. To run the same release check manually, select `main` and enable `publish_latest` in the workflow. Pushes and manual runs without this option build the pinned version only. The IPK records dependency revisions in `licenses/SOURCES.txt`.
 
 ## Homebrew Channel releases
 

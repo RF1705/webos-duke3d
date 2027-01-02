@@ -2,8 +2,6 @@ name: Build NNBuild webOS IPK
 on:
   push:
     branches: [main, feature/storage-manager, feature/homebrew-manifest, feature/webos-suspend]
-  schedule:
-    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
     inputs:
       publish_latest:
@@ -32,7 +30,7 @@ jobs:
         shell: bash
         run: |
           builds='[{"tag":"","rev":""}]'
-          if [[ "$GITHUB_EVENT_NAME" == schedule || ( "$GITHUB_EVENT_NAME" == workflow_dispatch && "$PUBLISH_LATEST" == true ) ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$PUBLISH_LATEST" == true ]]; then
             [[ "$GITHUB_REF" == refs/heads/main ]]
             builds=$(python3 scripts/upstream-builds.py)
           fi
@@ -81,7 +79,7 @@ jobs:
 
   publish:
     needs: [discover, build]
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish_latest))
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish_latest
     permissions:
       contents: write
       actions: read
